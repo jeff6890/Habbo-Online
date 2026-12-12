@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="pillowfort:mobile-ready">
+  <title>Quiet Corner Loft</title>
+  <style>
+    @font-face {
+      font-family: 'Silkscreen';
+      src: url('assets/fonts/Silkscreen-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: block;
+    }
+    @font-face {
+      font-family: 'Silkscreen';
+      src: url('assets/fonts/Silkscreen-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: block;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #000000;
+      font-family: 'Silkscreen', monospace;
+      color: #ececec;
+    }
+
+    #game-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      background: #000000;
+    }
+
+    #game-container canvas {
+      display: block;
+      touch-action: none;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    /* Overlay shell */
+    #ui-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 14px 16px;
+      z-index: 10;
+    }
+
+    /* Top HUD bar */
+    #top-hud {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .hud-pill {
+      pointer-events: auto;
+      background: rgba(24, 25, 29, 0.88);
+      border: 2px solid #71737b;
+      box-shadow: 0 2px 0 #000000;
+      color: #e6e8ec;
+      font-family: 'Silkscreen', monospace;
+      font-size: 12px;
+      line-height: 1.2;
+      padding: 6px 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hud-title-dot {
+      width: 8px;
+      height: 8px;
+      background: #99986c;
+      border: 1px solid #d5d4a0;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .hud-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .pixel-btn {
+      pointer-events: auto;
+      cursor: pointer;
+      background: #2b2d33;
+      border: 2px solid #92959f;
+      box-shadow: 0 2px 0 #000000, inset 0 1px 0 #b7bac7;
+      color: #f0f1f4;
+      font-family: 'Silkscreen', monospace;
+      font-size: 11px;
+      padding: 6px 10px;
+      transition: background 0.1s ease, transform 0.08s ease;
+    }
+
+    .pixel-btn:hover {
+      background: #3d4048;
+      border-color: #d6d9e2;
+    }
+
+    .pixel-btn:active {
+      transform: translateY(1px);
+    }
+
+    .pixel-btn.active {
+      background: #5b5c42;
+      border-color: #c8c796;
+      color: #ffffff;
+    }
+
+    .pixel-btn.build-active {
+      background: #365c3e;
+      border-color: #9be8a8;
+      color: #ffffff;
+    }
+
+    #build-hint {
+      pointer-events: none;
+      align-self: center;
+      margin-top: 8px;
+      background: rgba(20, 28, 22, 0.88);
+      border: 2px solid #7be08a;
+      box-shadow: 0 2px 0 #000000;
+      color: #dcfce2;
+      font-family: 'Silkscreen', monospace;
+      font-size: 10px;
+      line-height: 1.3;
+      padding: 5px 10px;
+      text-align: center;
+      display: none;
+    }
+
+    #build-hint.visible {
+      display: inline-block;
+    }
+
+    /* Avatar Style customization panel */
+    #customize-wrap {
+      display: flex;
+      justify-content: flex-end;
+      width: 100%;
+      pointer-events: none;
+      margin-top: 8px;
+    }
+
+    #customize-panel {
+      pointer-events: auto;
+      display: none;
+      flex-direction: column;
+      gap: 9px;
+      width: min(278px, calc(100vw - 24px));
+      max-height: calc(100dvh - 132px);
+      overflow-y: auto;
+      background: rgba(24, 25, 29, 0.94);
+      border: 2px solid #92959f;
+      box-shadow: 0 4px 0 #000000, inset 0 1px 0 #4f525c;
+      padding: 10px 11px;
+      color: #eceef2;
+    }
+
+    #customize-panel.open {
+      display: flex;
+    }
+
+    .customize-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #484b54;
+      padding-bottom: 6px;
+      gap: 8px;
+    }
+
+    .customize-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: #f0d992;
+      letter-spacing: 0.4px;
+    }
+
+    .customize-close {
+      cursor: pointer;
+      background: #2b2d33;
+      border: 1px solid #71737b;
+      color: #d7dae2;
+      font-family: 'Silkscreen', monospace;
+      font-size: 10px;
+      line-height: 1;
+      padding: 3px 6px;
+    }
+
+    .customize-close:hover {
+      background: #3e414b;
+      border-color: #c7cad4;
+      color: #ffffff;
+    }
+
+    .customize-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .customize-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .customize-row-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      color: #cfd2da;
+    }
+
+    .customize-hex {
+      font-size: 9px;
+    }
+
+    .habbo-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #484b54;
+    }
+
+    .habbo-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      width: 100%;
+    }
+
+    .habbo-input {
+      flex: 1;
+      min-width: 0;
+      background: #17181c;
+      border: 2px solid #71737b;
+      color: #f0f1f4;
+      font-family: 'Silkscreen', monospace;
+      font-size: 10px;
+      padding: 5px 7px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .habbo-input:focus {
+      border-color: #f0d992;
+    }
+
+    .habbo-input-light {
+      flex: 1;
+      min-width: 0;
+      background: #ececec;
+      border: 2px solid #4d4d4d;
+      color: #161618;
+      font-family: 'Silkscreen', monospace;
+      font-size: 11px;
+      padding: 6px 8px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .habbo-input-light:focus {
+      border-color: #1c1d21;
+    }
+
+    .habbo-status {
+      font-size: 9px;
+      color: #a9adb8;
+      min-height: 12px;
+      text-align: left;
+    }
+
+    .habbo-status.ok {
+      color: #9be8a8;
+    }
+
+    .habbo-status.err {
+      color: #f29494;
+    }
+
+    .habbo-title-box {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 2px;
+    }
+
+    .habbo-title-status {
+      font-size: 9px;
+      color: #45474f;
+      min-height: 12px;
+      text-align: center;
+    }
+
+    .habbo-title-status.ok {
+      color: #2b6b38;
+    }
+
+    .habbo-title-status.err {
+      color: #9e2a2a;
+    }
+      color: #8f939e;
+    }
+
+    .swatch-strip {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .color-swatch {
+      width: 22px;
+      height: 22px;
+      border: 2px solid #585b66;
+      box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+      transition: transform 0.08s ease, border-color 0.1s ease;
+    }
+
+    .color-swatch:hover {
+      border-color: #d6d9e2;
+      transform: translateY(-1px);
+    }
+
+    .color-swatch.selected {
+      border-color: #f5da88;
+      box-shadow: 0 0 0 1px #000000, inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+    }
+
+    .color-picker-wrap {
+      position: relative;
+      width: 24px;
+      height: 22px;
+      border: 2px solid #71737b;
+      background: #2b2d33;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      margin-left: 2px;
+    }
+
+    .color-picker-wrap:hover {
+      border-color: #d6d9e2;
+    }
+
+    .color-picker-input {
+      width: 100%;
+      height: 100%;
+      border: none;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .color-picker-input::-webkit-color-swatch-wrapper {
+      padding: 1px;
+    }
+
+    .color-picker-input::-webkit-color-swatch {
+      border: none;
+    }
+
+    .customize-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid #484b54;
+    }
+
+    .customize-footer-note {
+      font-size: 9px;
+      color: #8f939e;
+    }
+
+    /* Bottom Chat Bar */
+    #chat-dock {
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      pointer-events: none;
+    }
+
+    #chat-form {
+      pointer-events: auto;
+      display: flex;
+      align-items: stretch;
+      gap: 6px;
+      width: min(560px, 100%);
+      background: #1a1b1f;
+      border: 2px solid #92959f;
+      box-shadow: 0 3px 0 #000000, inset 0 1px 0 #4d4f57;
+      padding: 5px;
+    }
+
+    #name-btn {
+      cursor: pointer;
+      background: #2f3239;
+      border: 2px solid #71737b;
+      color: #f0d992;
+      font-family: 'Silkscreen', monospace;
+      font-size: 11px;
+      padding: 6px 9px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    #name-btn:hover {
+      background: #3e424c;
+      border-color: #b7bac7;
+    }
+
+    #chat-input {
+      flex: 1;
+      min-width: 0;
+      background: #e9eaee;
+      border: 2px solid #4d4d4d;
+      color: #161618;
+      font-family: 'Silkscreen', monospace;
+      font-size: 12px;
+      padding: 6px 10px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    #chat-input::placeholder {
+      color: #6b6e76;
+    }
+
+    #chat-input:focus {
+      background: #ffffff;
+      border-color: #99986c;
+    }
+
+    #chat-send {
+      cursor: pointer;
+      background: #99986c;
+      border: 2px solid #c6c592;
+      box-shadow: inset 0 -2px 0 #6f6e4d;
+      color: #141410;
+      font-family: 'Silkscreen', monospace;
+      font-weight: 700;
+      font-size: 11px;
+      padding: 6px 12px;
+      flex-shrink: 0;
+    }
+
+    #chat-send:hover {
+      background: #acab7a;
+    }
+
+    #chat-send:active {
+      transform: translateY(1px);
+    }
+
+    /* Nickname inline popover */
+    #name-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+      pointer-events: auto;
+      padding: 16px;
+    }
+
+    #name-modal.open {
+      display: flex;
+    }
+
+    .modal-box {
+      background: #23252b;
+      border: 2px solid #b7bac7;
+      box-shadow: 0 6px 0 #000000;
+      padding: 16px;
+      width: min(320px, 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .modal-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #f0d992;
+    }
+
+    .modal-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    #nickname-input {
+      flex: 1;
+      min-width: 0;
+      background: #ececec;
+      border: 2px solid #4d4d4d;
+      color: #161618;
+      font-family: 'Silkscreen', monospace;
+      font-size: 12px;
+      padding: 6px 8px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    /* Title screen overlay over live loft */
+    #title-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 20px 16px 20px;
+      background: linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0.35) 0%,
+        rgba(0, 0, 0, 0.04) 50%,
+        rgba(0, 0, 0, 0.56) 100%
+      );
+      pointer-events: auto;
+      transition: opacity 0.2s ease;
+    }
+
+    #title-overlay.hidden {
+      display: none;
+    }
+
+    .title-card {
+      background: #dbdbdb;
+      border: 3px solid #3b3b3b;
+      box-shadow: 0 5px 0 #000000, inset 0 2px 0 #ffffff;
+      color: #1c1d21;
+      padding: 14px 20px;
+      text-align: center;
+      max-width: 390px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .title-heading {
+      font-size: clamp(18px, 3vw, 24px);
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      color: #1a1b1e;
+    }
+
+    .title-sub {
+      font-size: 11px;
+      line-height: 1.5;
+      color: #45474f;
+    }
+
+    #start-btn {
+      margin-top: 4px;
+      cursor: pointer;
+      background: #99986c;
+      border: 2px solid #2b2b20;
+      box-shadow: 0 3px 0 #2b2b20, inset 0 2px 0 #c6c592;
+      color: #11110d;
+      font-family: 'Silkscreen', monospace;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 10px 22px;
+    }
+
+    #start-btn:hover {
+      background: #acab7a;
+    }
+
+    #start-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 #2b2b20;
+    }
+
+    .hidden-hud {
+      visibility: hidden;
+      pointer-events: none !important;
+    }
+
+    @media (max-width: 540px) {
+      #ui-overlay {
+        padding: 10px;
+      }
+      .hud-pill {
+        font-size: 10px;
+        padding: 5px 8px;
+      }
+      .pixel-btn {
+        font-size: 10px;
+        padding: 5px 8px;
+      }
+      #build-hint {
+        font-size: 9px;
+        padding: 4px 8px;
+      }
+      #chat-input {
+        font-size: 11px;
+        padding: 6px 8px;
+      }
+      #customize-panel {
+        width: min(260px, calc(100vw - 20px));
+        padding: 8px 9px;
+      }
+      .color-swatch {
+        width: 20px;
+        height: 20px;
+      }
+    }
+  </style>
+  <script src="https://www.gstatic.com/pillowfort/storage/v1.js" crossorigin="anonymous"></script><script src="https://cdn.jsdelivr.net/npm/phaser@4.2.1/dist/phaser.min.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <div id="ui-overlay">
+    <div>
+      <div id="top-hud" class="hidden-hud">
+        <div class="hud-pill" id="room-badge">
+          <span class="hud-title-dot"></span>
+          <span>Quiet Corner Loft</span>
+        </div>
+        <div class="hud-actions">
+          <button type="button" class="pixel-btn" id="habbo-btn" title="Load Habbo avatar by username">Habbo</button>
+          <button type="button" class="pixel-btn" id="style-btn" title="Customize avatar colors (C)">Style</button>
+          <button type="button" class="pixel-btn" id="expand-btn" title="Toggle Expand Room mode (B)">Expand: Off</button>
+          <button type="button" class="pixel-btn" id="props-btn" title="Toggle loft obstacles for A* pathfinding">Props: Off</button>
+          <button type="button" class="pixel-btn" id="mute-btn" title="Toggle audio">Sound: On</button>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:center;pointer-events:none;">
+        <div id="build-hint">Expand Mode: Click/drag adjacent space to add • Right-click or Shift+click tile to remove</div>
+      </div>
+      <div id="customize-wrap">
+        <div id="customize-panel" role="dialog" aria-label="Avatar Style Customization">
+          <div class="customize-header">
+            <span class="customize-title">Avatar Style</span>
+            <button type="button" class="customize-close" id="customize-close" aria-label="Close style panel">X</button>
+          </div>
+          <div class="habbo-section">
+            <div class="customize-row-head">
+              <span>Habbo Username</span>
+              <button type="button" class="customize-close" id="habbo-panel-clear" title="Switch back to default avatar">Default</button>
+            </div>
+            <div class="habbo-row">
+              <input id="habbo-panel-input" class="habbo-input" type="text" maxlength="32" placeholder="e.g. noodlesoup" aria-label="Habbo username">
+              <button type="button" class="pixel-btn" id="habbo-panel-load">Load</button>
+            </div>
+            <div class="habbo-status" id="habbo-panel-status">Using default avatar</div>
+          </div>
+          <div class="customize-rows" id="customize-rows"></div>
+          <div class="customize-footer">
+            <span class="customize-footer-note">Saved auto</span>
+            <button type="button" class="pixel-btn" id="customize-reset">Reset Default</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="chat-dock" class="hidden-hud">
+      <form id="chat-form" autocomplete="off">
+        <button type="button" id="name-btn" title="Change display name">You</button>
+        <input id="chat-input" type="text" maxlength="90" placeholder="Click a tile to walk, or type to chat..." aria-label="Chat message">
+        <button type="submit" id="chat-send">Send</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="title-overlay">
+    <div class="title-card">
+      <div class="title-heading">Quiet Corner Loft</div>
+      <div class="title-sub">Hover any floor tile to aim, click to walk with A* pathfinding, and chat with speech bubbles.</div>
+      <div class="habbo-title-box">
+        <div class="habbo-row">
+          <input id="habbo-title-input" class="habbo-input-light" type="text" maxlength="32" placeholder="Habbo username (optional)" aria-label="Habbo username">
+          <button type="button" class="pixel-btn" id="habbo-title-load">Load</button>
+        </div>
+        <div class="habbo-title-status" id="habbo-title-status"></div>
+      </div>
+      <button type="button" id="start-btn">Enter Loft</button>
+    </div>
+  </div>
+
+  <div id="name-modal" role="dialog" aria-modal="true" aria-label="Change nickname">
+    <div class="modal-box">
+      <div class="modal-title">Change Nickname</div>
+      <div class="modal-row">
+        <input id="nickname-input" type="text" maxlength="16" value="You">
+        <button type="button" class="pixel-btn" id="name-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="dist/bundle.js"></script>
+</body>
+</html>
