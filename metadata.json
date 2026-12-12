@@ -1,0 +1,5 @@
+{
+  "name": "Quiet Corner Loft",
+  "description": "Isometric pixel-art loft room with A* pathfinding, customizable avatars, room expansion, and speech-bubble chat.",
+  "requestFramePermissions": []
+}
