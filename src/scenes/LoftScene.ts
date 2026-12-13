@@ -249,6 +249,7 @@ export class LoftScene extends Phaser.Scene {
   private roomMaxY = 336;
   private roomWorldW = 760;
   private roomWorldH = 480;
+  private sidebarInset = 276;
   private cameraPanX = 0;
   private cameraPanY = 0;
   private panDrag: {
@@ -511,6 +512,14 @@ export class LoftScene extends Phaser.Scene {
   public startPlaying(): void {
     this.screenState = 'playing';
     this.audio?.unlockAndStart();
+    this.updateCameraScroll();
+  }
+
+  public setSidebarInset(px: number): void {
+    const clean = Math.max(0, Math.round(px));
+    if (this.sidebarInset === clean) return;
+    this.sidebarInset = clean;
+    this.updateCameraScroll();
   }
 
   public setAvatarColors(partial: Partial<AvatarColors>): AvatarColors {
@@ -2104,9 +2113,14 @@ export class LoftScene extends Phaser.Scene {
     const cam = this.cameras.main;
     if (!cam) return;
 
+    const sidebarW =
+      this.screenState === 'playing' && viewW > 760 ? Math.min(this.sidebarInset, Math.max(0, viewW - 220)) : 0;
+    const effW = Math.max(1, viewW - sidebarW);
+    const sidebarOffset = sidebarW / 2;
+
     let baseX = this.roomCenterX;
-    if (viewW < this.roomWorldW) {
-      const halfW = viewW / 2;
+    if (effW < this.roomWorldW) {
+      const halfW = effW / 2;
       baseX = Phaser.Math.Clamp(this.avatarX, this.roomMinX + halfW, this.roomMaxX - halfW);
     }
 
@@ -2122,7 +2136,10 @@ export class LoftScene extends Phaser.Scene {
     this.cameraPanY = clampedY - baseY;
 
     // Snap camera scroll to exact integer pixels to prevent subpixel shimmering
-    cam.setScroll(Math.round(clampedX - viewW / 2), Math.round(clampedY - viewH / 2));
+    cam.setScroll(
+      Math.round(clampedX - (viewW / 2 + sidebarOffset)),
+      Math.round(clampedY - viewH / 2)
+    );
   }
 
   private handleSceneClick(pointer: Phaser.Input.Pointer, button: number): void {

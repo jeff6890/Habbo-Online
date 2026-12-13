@@ -63,8 +63,30 @@ async function bootstrap(): Promise<void> {
   const titleOverlay = document.getElementById('title-overlay') as HTMLDivElement;
   const startBtn = document.getElementById('start-btn') as HTMLButtonElement;
   const titleAccountBtn = document.getElementById('title-account-btn') as HTMLButtonElement;
-  const topHud = document.getElementById('top-hud') as HTMLDivElement;
+  const uiOverlay = document.getElementById('ui-overlay') as HTMLDivElement;
+  const habboSidebar = document.getElementById('habbo-sidebar') as HTMLElement;
+  const sidebarDragHandle = document.getElementById('sidebar-drag-handle') as HTMLDivElement;
+  const sidebarHideBtn = document.getElementById('sidebar-hide-btn') as HTMLButtonElement;
+  const sbSubviewBack = document.getElementById('sb-subview-back') as HTMLButtonElement;
+  const sbSubviewTitle = document.getElementById('sb-subview-title') as HTMLSpanElement;
+  const sbSubviewClose = document.getElementById('sb-subview-close') as HTMLButtonElement;
+  const sidebarResizeHandles = Array.from(
+    document.querySelectorAll<HTMLDivElement>('.sb-resize-handle')
+  );
+  const sidebarConnEmblem = document.getElementById('sidebar-conn-emblem') as HTMLSpanElement;
+  const sidebarAvatarTrigger = document.getElementById('sidebar-avatar-trigger') as HTMLDivElement;
+  const sidebarAvatarImg = document.getElementById('sidebar-avatar-img') as HTMLImageElement;
+  const sidebarMotto = document.getElementById('sidebar-motto') as HTMLSpanElement;
+  const sidebarAccountTitle = document.getElementById('sidebar-account-title') as HTMLDivElement;
+  const sidebarAccountSub = document.getElementById('sidebar-account-sub') as HTMLDivElement;
   const chatDock = document.getElementById('chat-dock') as HTMLDivElement;
+  const bottomRightActions = document.getElementById('bottom-right-actions') as HTMLDivElement;
+  const bottomHelpBtn = document.getElementById('bottom-help-btn') as HTMLButtonElement;
+  const bottomRoomsBtn = document.getElementById('bottom-rooms-btn') as HTMLButtonElement;
+  const dockEmotesBtn = document.getElementById('dock-emotes-btn') as HTMLButtonElement;
+  const dockProxyButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-proxy-click]'));
+  const navigatorModal = document.getElementById('navigator-modal') as HTMLDivElement;
+  const furniModal = document.getElementById('furni-modal') as HTMLDivElement;
   const connDot = document.getElementById('conn-dot') as HTMLSpanElement;
   const roomTitleText = document.getElementById('room-title-text') as HTMLSpanElement;
   const onlineBadge = document.getElementById('online-badge') as HTMLSpanElement;
@@ -99,6 +121,8 @@ async function bootstrap(): Promise<void> {
   const muteBtn = document.getElementById('mute-btn') as HTMLButtonElement;
 
   const chatModeBtn = document.getElementById('chat-mode-btn') as HTMLButtonElement;
+  const emoteToggleBtn = document.getElementById('emote-toggle-btn') as HTMLButtonElement;
+  const emoteBar = document.getElementById('emote-bar') as HTMLDivElement;
   const whisperChip = document.getElementById('whisper-chip') as HTMLSpanElement;
   const whisperTargetLabel = document.getElementById('whisper-target-label') as HTMLSpanElement;
   const whisperClearBtn = document.getElementById('whisper-clear-btn') as HTMLButtonElement;
@@ -226,8 +250,26 @@ async function bootstrap(): Promise<void> {
     }, durationMs);
   };
 
+  const syncDockProxyStates = () => {
+    for (const btn of dockProxyButtons) {
+      const targetId = btn.dataset.proxyClick;
+      if (!targetId) continue;
+      const target = document.getElementById(targetId);
+      btn.classList.toggle('active', Boolean(target?.classList.contains('active')));
+    }
+  };
+
+  const updateSidebarAvatar = () => {
+    const look = loftScene.getLocalLook();
+    sidebarAvatarImg.src =
+      look.figure || look.username
+        ? buildHabboAvatarUrl(look, 0, false)
+        : 'assets/sprites/avatar/idle_se.png';
+  };
+
   const updateOnlineBadge = () => {
     const count = loftScene.getOnlineCount();
+    sidebarConnEmblem.classList.toggle('online', isWsConnected);
     connDot.classList.toggle('offline', !isWsConnected);
     onlineBadge.classList.toggle('offline', !isWsConnected);
     onlineBadge.textContent = isWsConnected ? `${count} online` : 'reconnecting...';
@@ -248,8 +290,16 @@ async function bootstrap(): Promise<void> {
   };
 
   const updateChatModeUI = () => {
-    chatModeBtn.textContent = chatMode === 'shout' ? 'Shout' : 'Say';
     chatModeBtn.classList.toggle('active', chatMode === 'shout');
+    chatModeBtn.title =
+      chatMode === 'shout'
+        ? 'Chat mode: Shout (click for Say)'
+        : 'Chat mode: Say (click for Shout, or Shift+Enter)';
+    chatInput.placeholder = whisperTarget
+      ? `Whisper to ${whisperTarget.name}...`
+      : chatMode === 'shout'
+      ? 'Shout to the whole room...'
+      : 'Click a tile to walk, or type to chat...';
     if (whisperTarget) {
       whisperChip.classList.add('visible');
       whisperTargetLabel.textContent = `Whisper: ${whisperTarget.name}`;
@@ -356,7 +406,9 @@ async function bootstrap(): Promise<void> {
 
   const updateAccountUI = () => {
     if (currentUser) {
-      accountBtn.textContent = currentUser.username;
+      sidebarAccountTitle.textContent = currentUser.username;
+      sidebarAccountSub.textContent = `Credits: ${currentUser.credits.toLocaleString()} · Respects: ${currentUser.respectsReceived}`;
+      sidebarMotto.textContent = currentUser.motto || '(No motto set)';
       accountBtn.classList.add('active');
       titleAccountBtn.textContent = `Signed in: ${currentUser.username}`;
       nameBtn.textContent = currentUser.username;
@@ -367,7 +419,9 @@ async function bootstrap(): Promise<void> {
       profileStats.textContent = `Credits: ${currentUser.credits.toLocaleString()} · Respects: ${currentUser.respectsReceived}`;
       profileMottoInput.value = currentUser.motto;
     } else {
-      accountBtn.textContent = 'Account';
+      sidebarAccountTitle.textContent = 'Account';
+      sidebarAccountSub.textContent = 'Sign in or register';
+      sidebarMotto.textContent = 'Guest mode';
       accountBtn.classList.remove('active');
       titleAccountBtn.textContent = 'Sign In / Register';
       nameBtn.textContent = loftScene.getNickname();
@@ -375,6 +429,7 @@ async function bootstrap(): Promise<void> {
       accountAuthView.style.display = 'flex';
       accountProfileView.style.display = 'none';
     }
+    syncDockProxyStates();
     if (inspectedPlayer === 'self') {
       updatePlayerCardUI();
     }
@@ -439,21 +494,26 @@ async function bootstrap(): Promise<void> {
 
   const updateMuteUI = () => {
     const muted = audio.isMuted();
-    muteBtn.textContent = muted ? 'Sound: Off' : 'Sound: On';
     muteBtn.classList.toggle('active', !muted);
+    muteBtn.title = muted ? 'Sound: Off (click to unmute)' : 'Sound: On (click to mute)';
+    muteBtn.innerHTML = muted
+      ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
+      : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
   };
 
   const updatePropsUI = () => {
     const enabled = loftScene.getPropsEnabled();
-    propsBtn.textContent = enabled ? 'Props: On' : 'Props: Off';
+    const labelEl = propsBtn.querySelector('.sb-tile-label');
+    if (labelEl) labelEl.textContent = enabled ? 'Props: On' : 'Props: Off';
     propsBtn.classList.toggle('active', enabled);
   };
 
   const updateBuildUI = () => {
     const enabled = loftScene.getBuildMode();
-    expandBtn.textContent = enabled ? 'Expand: On' : 'Expand: Off';
+    const labelEl = expandBtn.querySelector('.sb-tile-label');
+    if (labelEl) labelEl.textContent = enabled ? 'Expand: On' : 'Expand: Off';
     expandBtn.classList.toggle('build-active', enabled);
-    buildHint.classList.toggle('visible', enabled && !topHud.classList.contains('hidden-hud'));
+    buildHint.classList.toggle('visible', enabled && !habboSidebar.classList.contains('hidden-hud'));
   };
 
   // Real-time WebSocket client
@@ -786,6 +846,7 @@ async function bootstrap(): Promise<void> {
   const setStylePanelOpen = (open: boolean) => {
     customizePanel.classList.toggle('open', open);
     styleBtn.classList.toggle('active', open);
+    syncDockProxyStates();
     if (open) {
       syncStylePanelUI();
     }
@@ -794,6 +855,7 @@ async function bootstrap(): Promise<void> {
   const setHistoryPanelOpen = (open: boolean) => {
     historyPanel.classList.toggle('open', open);
     historyBtn.classList.toggle('active', open);
+    syncDockProxyStates();
     if (open) {
       historyList.scrollTop = historyList.scrollHeight;
     }
@@ -816,6 +878,8 @@ async function bootstrap(): Promise<void> {
     const hasLook = activeUser.length > 0 || activeFigure.length > 0;
     habboBtn.classList.toggle('active', activeUser.length > 0);
     looksBtn.classList.toggle('active', activeFigure.length > 0);
+    syncDockProxyStates();
+    updateSidebarAvatar();
     if (activeUser) {
       habboPanelInput.value = activeUser;
       habboTitleInput.value = activeUser;
@@ -937,9 +1001,11 @@ async function bootstrap(): Promise<void> {
     if (wardrobe.isOpen()) {
       wardrobe.close();
       looksBtn.classList.toggle('active', loftScene.getHabboFigure().length > 0);
+      syncDockProxyStates();
       return;
     }
     looksBtn.classList.add('active');
+    syncDockProxyStates();
     await wardrobe.open(loftScene.getHabboFigure(), loftScene.getHabboUsername());
   };
 
@@ -1159,6 +1225,77 @@ async function bootstrap(): Promise<void> {
 
   void bootAccountAndSettings();
 
+  const sidebarRect = {
+    left: 0,
+    top: 0,
+    width: 276,
+    height: window.innerHeight,
+    customized: false,
+  };
+  let isSidebarHidden = false;
+  let suppressNextNameClick = false;
+
+  const applySidebarLayout = () => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const isMobile = vw <= 760;
+
+    let left = 0;
+    let top = 0;
+    let width = 276;
+    let height = vh;
+
+    if (sidebarRect.customized) {
+      const minW = Math.min(260, Math.max(200, vw - 16));
+      const maxW = Math.max(minW, Math.min(840, vw - 12));
+      width = Math.min(maxW, Math.max(minW, Math.round(sidebarRect.width)));
+
+      const minH = Math.min(320, Math.max(240, vh - 16));
+      const maxH = Math.max(minH, vh);
+      height = Math.min(maxH, Math.max(minH, Math.round(sidebarRect.height)));
+
+      left = Math.min(Math.max(0, vw - width), Math.max(0, Math.round(sidebarRect.left)));
+      top = Math.min(Math.max(0, vh - height), Math.max(0, Math.round(sidebarRect.top)));
+
+      sidebarRect.left = left;
+      sidebarRect.top = top;
+      sidebarRect.width = width;
+      sidebarRect.height = height;
+
+      const floating = left > 2 || top > 2 || height < vh - 2;
+      habboSidebar.classList.toggle('sb-floating', floating);
+    } else if (isMobile) {
+      width = Math.min(340, Math.max(240, vw - 16));
+      height = Math.max(280, vh - 86);
+      left = 8;
+      top = 8;
+      habboSidebar.classList.add('sb-floating');
+    } else {
+      habboSidebar.classList.remove('sb-floating');
+    }
+
+    habboSidebar.style.left = `${left}px`;
+    habboSidebar.style.top = `${top}px`;
+    habboSidebar.style.width = `${width}px`;
+    habboSidebar.style.height = `${height}px`;
+    habboSidebar.classList.toggle('sb-wide', width >= 520);
+
+    const visibleOnPlay = !isSidebarHidden && !habboSidebar.classList.contains('hidden-hud');
+    const dockOffset = visibleOnPlay && !isMobile && left <= 40 ? width : 0;
+    uiOverlay.style.setProperty('--sidebar-dock-offset', `${dockOffset}px`);
+    loftScene.setSidebarInset(dockOffset);
+  };
+
+  const setSidebarHidden = (hidden: boolean) => {
+    isSidebarHidden = hidden;
+    habboSidebar.classList.toggle('sidebar-collapsed', hidden);
+    sidebarHideBtn.classList.toggle('active', !hidden);
+    sidebarHideBtn.title = hidden ? 'Show Side Menu' : 'Hide Side Menu';
+    applySidebarLayout();
+  };
+
+  window.addEventListener('resize', () => applySidebarLayout());
+
   const enterLoft = () => {
     if (titleOverlay.classList.contains('hidden')) return;
     const typedHabbo = habboTitleInput.value.trim();
@@ -1166,9 +1303,11 @@ async function bootstrap(): Promise<void> {
       void applyHabboUsername(typedHabbo);
     }
     titleOverlay.classList.add('hidden');
-    topHud.classList.remove('hidden-hud');
+    habboSidebar.classList.remove('hidden-hud', 'sb-title-auth-open');
     chatDock.classList.remove('hidden-hud');
+    bottomRightActions.classList.remove('hidden-hud');
     loftScene.startPlaying();
+    setSidebarHidden(false);
     updateMuteUI();
     updatePropsUI();
     updateRightsUI();
@@ -1176,6 +1315,7 @@ async function bootstrap(): Promise<void> {
     syncStylePanelUI();
     syncHabboUI();
     updateAccountUI();
+    updateChatModeUI();
   };
 
   startBtn.addEventListener('click', (e) => {
@@ -1319,6 +1459,284 @@ async function bootstrap(): Promise<void> {
     audio.playClick();
     loftScene.setPropsEnabled(!loftScene.getPropsEnabled());
     updatePropsUI();
+  });
+
+  // Sidebar Dragging, Resizing, Hide Toggle & Unified Subview Hosting
+  const subviews: Array<{ el: HTMLElement; title: string; onClose: () => void }> = [
+    {
+      el: looksModal,
+      title: 'Change Looks',
+      onClose: () => {
+        wardrobe.close();
+        looksBtn.classList.toggle('active', loftScene.getHabboFigure().length > 0);
+      },
+    },
+    {
+      el: navigatorModal,
+      title: 'Room Navigator',
+      onClose: () => navigatorCtrl.close(),
+    },
+    {
+      el: furniModal,
+      title: 'Habbo Furni',
+      onClose: () => furniCatalog.close(),
+    },
+    {
+      el: accountModal,
+      title: 'Account',
+      onClose: () => accountModal.classList.remove('open'),
+    },
+    {
+      el: friendsModal,
+      title: 'Friends',
+      onClose: () => friendsModal.classList.remove('open'),
+    },
+    {
+      el: historyPanel,
+      title: 'Chat History',
+      onClose: () => setHistoryPanelOpen(false),
+    },
+    {
+      el: customizePanel,
+      title: 'Avatar Style',
+      onClose: () => setStylePanelOpen(false),
+    },
+    {
+      el: playerCard,
+      title: 'Habbo Card',
+      onClose: () => {
+        inspectedPlayer = null;
+        playerCard.classList.remove('open');
+      },
+    },
+    {
+      el: nameModal,
+      title: 'Display Name',
+      onClose: () => closeNameModal(false),
+    },
+  ];
+
+  let activeSubviewEl: HTMLElement | null = null;
+  let syncingSubviews = false;
+
+  const syncSidebarSubviews = (mutations?: MutationRecord[]) => {
+    if (syncingSubviews) return;
+    syncingSubviews = true;
+    try {
+      let newlyOpenedEl: HTMLElement | null = null;
+      if (mutations) {
+        for (const m of mutations) {
+          const target = m.target as HTMLElement;
+          if (target.classList.contains('open') && target !== activeSubviewEl) {
+            newlyOpenedEl = target;
+          }
+        }
+      }
+
+      const openEntries = subviews.filter((s) => s.el.classList.contains('open'));
+      let current = openEntries.find((s) => s.el === newlyOpenedEl) ?? openEntries[0] ?? null;
+
+      if (openEntries.length > 1 && current) {
+        for (const s of openEntries) {
+          if (s.el !== current.el) {
+            s.onClose();
+          }
+        }
+      }
+
+      activeSubviewEl = current ? current.el : null;
+      habboSidebar.classList.toggle('has-subview', Boolean(current));
+
+      if (current) {
+        sbSubviewTitle.textContent = current.title;
+        if (!titleOverlay.classList.contains('hidden')) {
+          habboSidebar.classList.remove('hidden-hud', 'sidebar-collapsed');
+          habboSidebar.classList.add('sb-title-auth-open');
+          applySidebarLayout();
+        } else if (isSidebarHidden) {
+          setSidebarHidden(false);
+        }
+      } else if (!titleOverlay.classList.contains('hidden')) {
+        habboSidebar.classList.add('hidden-hud');
+        habboSidebar.classList.remove('sb-title-auth-open');
+        applySidebarLayout();
+      }
+      syncDockProxyStates();
+    } finally {
+      syncingSubviews = false;
+    }
+  };
+
+  const subviewObserver = new MutationObserver((mutations) => syncSidebarSubviews(mutations));
+  for (const s of subviews) {
+    subviewObserver.observe(s.el, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  const closeActiveSubview = () => {
+    const active = subviews.find((s) => s.el.classList.contains('open'));
+    if (active) {
+      audio.unlockAndStart();
+      audio.playClick();
+      active.onClose();
+    }
+  };
+
+  sbSubviewBack.addEventListener('click', closeActiveSubview);
+  sbSubviewClose.addEventListener('click', closeActiveSubview);
+
+  sidebarHideBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    setSidebarHidden(!isSidebarHidden);
+  });
+
+  sidebarDragHandle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('#mute-btn')) return;
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const rect = habboSidebar.getBoundingClientRect();
+    const startLeft = rect.left;
+    const startTop = rect.top;
+    let didDrag = false;
+    const overNameBtn = Boolean((e.target as HTMLElement).closest('#name-btn'));
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!didDrag && Math.hypot(dx, dy) < 4) return;
+      if (!didDrag) {
+        didDrag = true;
+        sidebarRect.customized = true;
+        sidebarRect.width = rect.width;
+        sidebarRect.height = rect.height;
+        sidebarDragHandle.classList.add('dragging');
+      }
+      sidebarRect.left = startLeft + dx;
+      sidebarRect.top = startTop + dy;
+      applySidebarLayout();
+    };
+
+    const onEnd = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      sidebarDragHandle.classList.remove('dragging');
+      if (didDrag && overNameBtn) {
+        suppressNextNameClick = true;
+        window.setTimeout(() => {
+          suppressNextNameClick = false;
+        }, 80);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  });
+
+  for (const handle of sidebarResizeHandles) {
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const dir = handle.dataset.resize ?? 'se';
+      const rect = habboSidebar.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startLeft = rect.left;
+      const startTop = rect.top;
+      const startWidth = rect.width;
+      const startHeight = rect.height;
+
+      sidebarRect.customized = true;
+      sidebarRect.left = startLeft;
+      sidebarRect.top = startTop;
+      sidebarRect.width = startWidth;
+      sidebarRect.height = startHeight;
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const minW = Math.min(260, Math.max(200, vw - 16));
+        const maxW = Math.max(minW, Math.min(840, vw - 12));
+        const minH = Math.min(320, Math.max(240, vh - 16));
+
+        if (dir === 'e' || dir === 'se') {
+          const eastMax = Math.max(minW, Math.min(maxW, vw - startLeft));
+          sidebarRect.width = Math.min(eastMax, Math.max(minW, startWidth + dx));
+        }
+        if (dir === 'w') {
+          const rightEdge = startLeft + startWidth;
+          const westMax = Math.max(minW, Math.min(maxW, rightEdge));
+          const nextW = Math.min(westMax, Math.max(minW, startWidth - dx));
+          sidebarRect.width = nextW;
+          sidebarRect.left = rightEdge - nextW;
+        }
+        if (dir === 's' || dir === 'se') {
+          const southMax = Math.max(minH, vh - startTop);
+          sidebarRect.height = Math.min(southMax, Math.max(minH, startHeight + dy));
+        }
+        applySidebarLayout();
+      };
+
+      const onEnd = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('pointercancel', onEnd);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onEnd);
+      window.addEventListener('pointercancel', onEnd);
+    });
+  }
+
+  sidebarAvatarTrigger.addEventListener('click', () => {
+    looksBtn.click();
+  });
+
+  for (const btn of dockProxyButtons) {
+    btn.addEventListener('click', () => {
+      const targetId = btn.dataset.proxyClick;
+      if (!targetId) return;
+      document.getElementById(targetId)?.click();
+    });
+  }
+
+  bottomHelpBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    showToast(
+      'Walk: Click tiles or WASD/Arrows • Chat: Enter (Shift+Enter to Shout) • Shortcuts: N Rooms, F Furni, L Looks, C Style, H History, B Expand',
+      5200
+    );
+  });
+
+  bottomRoomsBtn.addEventListener('click', () => {
+    roomsBtn.click();
+  });
+
+  const setEmoteBarOpen = (open: boolean) => {
+    emoteBar.classList.toggle('open', open);
+    emoteToggleBtn.classList.toggle('active', open);
+    dockEmotesBtn.classList.toggle('active', open);
+  };
+
+  emoteToggleBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    setEmoteBarOpen(!emoteBar.classList.contains('open'));
+  });
+
+  dockEmotesBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    setEmoteBarOpen(!emoteBar.classList.contains('open'));
   });
 
   // Emotes & Chat Mode bar
@@ -1503,9 +1921,6 @@ async function bootstrap(): Promise<void> {
   authTabLogin.addEventListener('click', () => switchAuthTab('login'));
   authTabRegister.addEventListener('click', () => switchAuthTab('register'));
   accountClose.addEventListener('click', () => accountModal.classList.remove('open'));
-  accountModal.addEventListener('click', (e) => {
-    if (e.target === accountModal) accountModal.classList.remove('open');
-  });
 
   accountAuthForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1587,9 +2002,6 @@ async function bootstrap(): Promise<void> {
 
   // Friends Modal handlers
   friendsClose.addEventListener('click', () => friendsModal.classList.remove('open'));
-  friendsModal.addEventListener('click', (e) => {
-    if (e.target === friendsModal) friendsModal.classList.remove('open');
-  });
   friendsAddBtn.addEventListener('click', async () => {
     const username = friendsAddInput.value.trim();
     if (!username) return;
@@ -1732,6 +2144,7 @@ async function bootstrap(): Promise<void> {
         e.preventDefault();
         wardrobe.close();
         looksBtn.classList.toggle('active', loftScene.getHabboFigure().length > 0);
+        syncDockProxyStates();
       }
       return;
     }
@@ -1754,6 +2167,13 @@ async function bootstrap(): Promise<void> {
     }
     if (friendsModal.classList.contains('open')) {
       if (e.key === 'Escape') friendsModal.classList.remove('open');
+      return;
+    }
+    if (playerCard.classList.contains('open')) {
+      if (e.key === 'Escape') {
+        inspectedPlayer = null;
+        playerCard.classList.remove('open');
+      }
       return;
     }
 
@@ -1803,6 +2223,9 @@ async function bootstrap(): Promise<void> {
         if (loftScene.isPlacingFurni()) {
           e.preventDefault();
           loftScene.cancelFurniPlacement();
+        } else if (emoteBar.classList.contains('open')) {
+          e.preventDefault();
+          setEmoteBarOpen(false);
         } else if (historyPanel.classList.contains('open')) {
           e.preventDefault();
           setHistoryPanelOpen(false);
@@ -1832,6 +2255,10 @@ async function bootstrap(): Promise<void> {
   };
 
   nameBtn.addEventListener('click', () => {
+    if (suppressNextNameClick) {
+      suppressNextNameClick = false;
+      return;
+    }
     if (currentUser) {
       openAccountModal();
       return;
@@ -1848,9 +2275,6 @@ async function bootstrap(): Promise<void> {
     e.stopPropagation();
     if (e.key === 'Enter') closeNameModal(true);
     if (e.key === 'Escape') closeNameModal(false);
-  });
-  nameModal.addEventListener('click', (e) => {
-    if (e.target === nameModal) closeNameModal(false);
   });
 
   // Typed window.game handle

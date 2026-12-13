@@ -172,12 +172,6 @@ export class HabboWardrobeController {
       this.close();
     });
 
-    o.modal.addEventListener('click', (e) => {
-      if (e.target === o.modal) {
-        this.close();
-      }
-    });
-
     o.rotateLeftBtn.addEventListener('click', () => {
       o.onClickSfx?.();
       this.previewDir = ((this.previewDir - 1 - 1 + 8) % 8) + 1;

@@ -56,12 +56,6 @@ export class FurniCatalogController {
       this.close();
     });
 
-    this.opts.modal.addEventListener('click', (e) => {
-      if (e.target === this.opts.modal) {
-        this.close();
-      }
-    });
-
     this.opts.tabCatalogBtn.addEventListener('click', () => {
       this.opts.onClickSfx();
       this.switchTab('catalog');

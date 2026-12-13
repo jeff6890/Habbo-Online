@@ -71,10 +71,6 @@ export class NavigatorController {
       this.close();
     });
 
-    this.opts.modal.addEventListener('click', (e) => {
-      if (e.target === this.opts.modal) this.close();
-    });
-
     const tabMap: [NavTab, HTMLButtonElement][] = [
       ['active', this.opts.tabs.active],
       ['all', this.opts.tabs.all],
