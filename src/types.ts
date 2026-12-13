@@ -18,6 +18,9 @@ export interface GridPos {
  */
 export type FacingDir = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
+export type AvatarAction = '' | 'wav' | 'sit' | 'lay' | 'dance' | 'dance2' | 'dance3' | 'dance4';
+export type ChatMode = 'say' | 'shout' | 'whisper';
+
 export interface LoftProp {
   id: string;
   col: number;
@@ -27,8 +30,15 @@ export interface LoftProp {
 
 export interface ChatMessageData {
   id: number;
+  clientMsgId?: string;
+  senderId?: string;
   sender: string;
   text: string;
+  mode?: ChatMode;
+  whisperTo?: string;
+  habboUsername?: string;
+  habboFigure?: string;
+  avatarColors?: AvatarColors;
   createdAt: number;
   durationMs: number;
 }
@@ -43,24 +53,278 @@ export interface AvatarColors {
   shoes: string;
 }
 
+export interface AccountUser {
+  id: string;
+  username: string; // Case-preserved
+  motto: string;
+  habboUsername: string;
+  habboFigure: string;
+  avatarColors: AvatarColors;
+  credits: number;
+  respectsReceived: number;
+  createdAt: number;
+}
+
+export interface PlacedFurni {
+  id: string;
+  roomId: string;
+  ownerId: string;
+  classname: string;
+  revision: number;
+  name: string;
+  col: number;
+  row: number;
+  z: number;
+  dir: number; // Habbo dir: 0, 2, 4, 6
+  state: number;
+  xdim: number;
+  ydim: number;
+  canSit: boolean;
+  canLay: boolean;
+  canStand: boolean;
+  height: number;
+}
+
+export interface InventoryFurniItem {
+  id: string;
+  classname: string;
+  revision: number;
+  name: string;
+  xdim: number;
+  ydim: number;
+  canSit: boolean;
+  canLay: boolean;
+  canStand: boolean;
+  height: number;
+  quantity: number;
+}
+
+export interface FurniCatalogItem {
+  id: number;
+  classname: string;
+  revision: number;
+  category: string;
+  furniline: string;
+  name: string;
+  description: string;
+  xdim: number;
+  ydim: number;
+  canSit: boolean;
+  canLay: boolean;
+  canStand: boolean;
+  height: number;
+  rare: boolean;
+  isWall: boolean;
+  iconUrl: string;
+}
+
+export interface FurniSpriteFrameInfo {
+  anchorX: number;
+  anchorY: number;
+  width: number;
+  height: number;
+}
+
+export interface FurniSpriteMeta {
+  classname: string;
+  revision: number;
+  directions: number[];
+  stateCount: number;
+  frames: Record<string, FurniSpriteFrameInfo>;
+}
+
+export interface RoomRightEntry {
+  roomId: string;
+  accountId: string;
+  username: string;
+  grantedAt: number;
+}
+
+export interface NavigatorRoom {
+  id: string;
+  ownerId: string;
+  ownerUsername: string;
+  name: string;
+  description: string;
+  accessMode: 'open' | 'locked';
+  maxUsers: number;
+  onlineCount: number;
+  wallColor: string;
+  floorColor: string;
+  furniCount: number;
+}
+
+export interface FriendEntry {
+  friendshipId: string;
+  accountId: string;
+  username: string;
+  motto: string;
+  habboFigure: string;
+  habboUsername: string;
+  status: 'pending' | 'accepted';
+  direction: 'incoming' | 'outgoing' | 'accepted';
+  online: boolean;
+  currentRoomId: string | null;
+  currentRoomName: string | null;
+}
+
+export interface RemotePlayerState {
+  id: string;
+  accountId: string | null;
+  nickname: string; // Case-preserved
+  motto: string;
+  respectsReceived: number;
+  col: number;
+  row: number;
+  facing: FacingDir;
+  action: AvatarAction;
+  avatarColors: AvatarColors;
+  habboUsername: string;
+  habboFigure: string;
+  typing: boolean;
+  hasRights?: boolean;
+  isOwner?: boolean;
+}
+
+export interface RoomInitPayload {
+  selfId: string;
+  roomId: string;
+  roomName: string;
+  roomDescription: string;
+  ownerId: string;
+  ownerUsername: string;
+  isOwner: boolean;
+  hasRights: boolean;
+  wallColor: string;
+  floorColor: string;
+  accessMode: 'open' | 'locked';
+  maxUsers: number;
+  rightsList: RoomRightEntry[];
+  players: RemotePlayerState[];
+  floorTiles: string[];
+  furni: PlacedFurni[];
+  propsEnabled: boolean;
+  chatHistory: ChatMessageData[];
+}
+
+export type ServerRealtimeEvent =
+  | { type: 'init'; payload: RoomInitPayload }
+  | { type: 'error'; message: string }
+  | { type: 'kicked'; reason: string; fallbackRoomId: string }
+  | { type: 'player:joined'; player: RemotePlayerState }
+  | { type: 'player:left'; id: string }
+  | { type: 'player:moved'; id: string; col: number; row: number; facing: FacingDir }
+  | { type: 'player:updated'; player: RemotePlayerState }
+  | { type: 'player:action'; id: string; action: AvatarAction }
+  | { type: 'player:typing'; id: string; typing: boolean }
+  | { type: 'chat:message'; message: ChatMessageData }
+  | { type: 'room:tile_added'; col: number; row: number }
+  | { type: 'room:tile_removed'; col: number; row: number }
+  | { type: 'room:props'; enabled: boolean }
+  | { type: 'room:settings'; name: string; description: string; wallColor: string; floorColor: string; accessMode: 'open' | 'locked'; maxUsers: number }
+  | { type: 'room:rights'; rightsList: RoomRightEntry[] }
+  | { type: 'furni:placed'; item: PlacedFurni }
+  | { type: 'furni:updated'; item: PlacedFurni }
+  | { type: 'furni:removed'; id: string };
+
+export type ClientRealtimeEvent =
+  | {
+      type: 'join';
+      roomId: string;
+      authToken?: string;
+      nickname: string;
+      col: number;
+      row: number;
+      facing: FacingDir;
+      avatarColors: AvatarColors;
+      habboUsername: string;
+      habboFigure: string;
+    }
+  | { type: 'move'; col: number; row: number; facing: FacingDir }
+  | { type: 'chat'; text: string; mode?: ChatMode; whisperToId?: string; clientMsgId: string }
+  | { type: 'typing'; typing: boolean }
+  | { type: 'action'; action: AvatarAction }
+  | {
+      type: 'profile';
+      nickname: string;
+      motto?: string;
+      avatarColors: AvatarColors;
+      habboUsername: string;
+      habboFigure: string;
+    }
+  | { type: 'tile:add'; col: number; row: number }
+  | { type: 'tile:remove'; col: number; row: number }
+  | { type: 'props:set'; enabled: boolean }
+  | {
+      type: 'furni:place';
+      classname: string;
+      revision: number;
+      col: number;
+      row: number;
+      dir: number;
+    }
+  | { type: 'furni:move'; id: string; col: number; row: number; dir: number }
+  | { type: 'furni:state'; id: string; state?: number }
+  | { type: 'furni:pickup'; id: string }
+  | { type: 'room:rights_grant'; accountId: string }
+  | { type: 'room:rights_revoke'; accountId: string }
+  | { type: 'room:kick'; targetId: string };
+
+export interface HabboColorEntry {
+  id: string;
+  index: number;
+  club: number;
+  selectable: boolean;
+  hex: string;
+}
+
+export interface HabboSetEntry {
+  id: string;
+  gender: 'M' | 'F' | 'U';
+  club: number;
+  colorable: boolean;
+  colorCount: number;
+}
+
+export interface HabboSetTypeEntry {
+  type: string;
+  paletteId: string;
+  mandatoryM: boolean;
+  mandatoryF: boolean;
+  sets: HabboSetEntry[];
+}
+
+export interface HabboFigureDataResponse {
+  palettes: Record<string, HabboColorEntry[]>;
+  setTypes: HabboSetTypeEntry[];
+}
+
 export interface GameStateSnapshot {
   screen: ScreenState;
   score: number;
   lives: number;
+  roomId: string;
+  roomName: string;
+  hasRights: boolean;
+  isOwner: boolean;
   player: {
     col: number;
     row: number;
     facing: FacingDir;
+    action: AvatarAction;
     moving: boolean;
     pathLength: number;
     nickname: string;
     habboUsername: string;
+    habboFigure: string;
   };
   avatarColors: AvatarColors;
   hoveredTile: GridPos | null;
   propsEnabled: boolean;
   buildMode: boolean;
   tileCount: number;
+  furniCount: number;
+  onlineCount: number;
   muted: boolean;
   chatCount: number;
   lastMessage: string;
@@ -82,6 +346,7 @@ export interface GameHandle {
   setAvatarColors(colors: Partial<AvatarColors>): void;
   resetAvatarColors(): void;
   setHabboUsername(username: string): Promise<boolean>;
+  setHabboFigure(figure: string): Promise<boolean>;
   clearHabboUsername(): void;
 }
 

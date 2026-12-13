@@ -15,5 +15,5 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "pillowfort"]
+  "include": ["src", "pillowfort", "server.ts", "server"]
 }

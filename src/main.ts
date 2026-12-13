@@ -1,12 +1,33 @@
 import Phaser from 'phaser';
+import { apiFetch, getAuthToken, setAuthToken } from './api';
 import { LoftAudio } from './audio';
-import { AVATAR_COLOR_PRESETS, DEFAULT_AVATAR_COLORS, normalizeAvatarColors } from './avatarRenderer';
+import {
+  AVATAR_COLOR_PRESETS,
+  DEFAULT_AVATAR_COLORS,
+  buildHabboAvatarUrl,
+  normalizeAvatarColors,
+} from './avatarRenderer';
+import { FurniCatalogController } from './furniCatalog';
+import { NavigatorController } from './navigator';
 import { loadSetting, saveSetting } from './platform';
+import { LoftRealtimeClient } from './realtime';
 import { LoftScene } from './scenes/LoftScene';
-import type { AvatarColorPart, AvatarColors, GameHandle } from './types';
+import type {
+  AccountUser,
+  AvatarAction,
+  AvatarColorPart,
+  AvatarColors,
+  ChatMessageData,
+  ChatMode,
+  FriendEntry,
+  GameHandle,
+  PlacedFurni,
+  RemotePlayerState,
+  ServerRealtimeEvent,
+} from './types';
+import { HabboWardrobeController, lookupHabboUser } from './wardrobe';
 
 async function bootstrap(): Promise<void> {
-  // Ensure offline Silkscreen pixel font is ready before rendering canvas text
   if (document.fonts?.ready) {
     await Promise.race([
       document.fonts.ready,
@@ -35,20 +56,30 @@ async function bootstrap(): Promise<void> {
   };
 
   const phaserGame = new Phaser.Game(config);
+  phaserGame.canvas?.addEventListener('webglcontextlost', (e) => e.preventDefault());
+  phaserGame.canvas?.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  // Handle WebGL context loss gracefully & disable right-click menu on canvas for tile removal
-  phaserGame.canvas?.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault();
-  });
-  phaserGame.canvas?.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-  });
-
-  // Wire up minimal retro DOM controls
+  // DOM References
   const titleOverlay = document.getElementById('title-overlay') as HTMLDivElement;
   const startBtn = document.getElementById('start-btn') as HTMLButtonElement;
+  const titleAccountBtn = document.getElementById('title-account-btn') as HTMLButtonElement;
   const topHud = document.getElementById('top-hud') as HTMLDivElement;
   const chatDock = document.getElementById('chat-dock') as HTMLDivElement;
+  const connDot = document.getElementById('conn-dot') as HTMLSpanElement;
+  const roomTitleText = document.getElementById('room-title-text') as HTMLSpanElement;
+  const onlineBadge = document.getElementById('online-badge') as HTMLSpanElement;
+
+  const accountBtn = document.getElementById('account-btn') as HTMLButtonElement;
+  const roomsBtn = document.getElementById('rooms-btn') as HTMLButtonElement;
+  const furniBtn = document.getElementById('furni-btn') as HTMLButtonElement;
+  const friendsBtn = document.getElementById('friends-btn') as HTMLButtonElement;
+  const historyBtn = document.getElementById('history-btn') as HTMLButtonElement;
+  const historyPanel = document.getElementById('history-panel') as HTMLDivElement;
+  const historyList = document.getElementById('history-list') as HTMLDivElement;
+  const historyEmpty = document.getElementById('history-empty') as HTMLDivElement;
+  const historyClear = document.getElementById('history-clear') as HTMLButtonElement;
+  const historyClose = document.getElementById('history-close') as HTMLButtonElement;
+  const looksBtn = document.getElementById('looks-btn') as HTMLButtonElement;
   const habboBtn = document.getElementById('habbo-btn') as HTMLButtonElement;
   const styleBtn = document.getElementById('style-btn') as HTMLButtonElement;
   const customizePanel = document.getElementById('customize-panel') as HTMLDivElement;
@@ -66,12 +97,100 @@ async function bootstrap(): Promise<void> {
   const buildHint = document.getElementById('build-hint') as HTMLDivElement;
   const propsBtn = document.getElementById('props-btn') as HTMLButtonElement;
   const muteBtn = document.getElementById('mute-btn') as HTMLButtonElement;
+
+  const chatModeBtn = document.getElementById('chat-mode-btn') as HTMLButtonElement;
+  const whisperChip = document.getElementById('whisper-chip') as HTMLSpanElement;
+  const whisperTargetLabel = document.getElementById('whisper-target-label') as HTMLSpanElement;
+  const whisperClearBtn = document.getElementById('whisper-clear-btn') as HTMLButtonElement;
+  const actionWaveBtn = document.getElementById('action-wave-btn') as HTMLButtonElement;
+  const actionSitBtn = document.getElementById('action-sit-btn') as HTMLButtonElement;
+  const actionDanceBtn = document.getElementById('action-dance-btn') as HTMLButtonElement;
+  const actionDance2Btn = document.getElementById('action-dance2-btn') as HTMLButtonElement;
+  const actionDance3Btn = document.getElementById('action-dance3-btn') as HTMLButtonElement;
+  const actionDance4Btn = document.getElementById('action-dance4-btn') as HTMLButtonElement;
+  const actionStandBtn = document.getElementById('action-stand-btn') as HTMLButtonElement;
+
+  const furniBar = document.getElementById('furni-bar') as HTMLDivElement;
+  const furniBarName = document.getElementById('furni-bar-name') as HTMLSpanElement;
+  const furniMoveBtn = document.getElementById('furni-move-btn') as HTMLButtonElement;
+  const furniRotateBtn = document.getElementById('furni-rotate-btn') as HTMLButtonElement;
+  const furniUseBtn = document.getElementById('furni-use-btn') as HTMLButtonElement;
+  const furniPickupBtn = document.getElementById('furni-pickup-btn') as HTMLButtonElement;
+  const furniBarClose = document.getElementById('furni-bar-close') as HTMLButtonElement;
+
   const chatForm = document.getElementById('chat-form') as HTMLFormElement;
   const chatInput = document.getElementById('chat-input') as HTMLInputElement;
   const nameBtn = document.getElementById('name-btn') as HTMLButtonElement;
   const nameModal = document.getElementById('name-modal') as HTMLDivElement;
   const nicknameInput = document.getElementById('nickname-input') as HTMLInputElement;
   const nameSaveBtn = document.getElementById('name-save') as HTMLButtonElement;
+  const toastEl = document.getElementById('loft-toast') as HTMLDivElement;
+
+  // Player Infostand Card
+  const playerCard = document.getElementById('player-card') as HTMLDivElement;
+  const playerCardClose = document.getElementById('player-card-close') as HTMLButtonElement;
+  const playerCardImg = document.getElementById('player-card-img') as HTMLImageElement;
+  const playerCardName = document.getElementById('player-card-name') as HTMLDivElement;
+  const playerCardRole = document.getElementById('player-card-role') as HTMLDivElement;
+  const playerCardRespects = document.getElementById('player-card-respects') as HTMLDivElement;
+  const playerCardMotto = document.getElementById('player-card-motto') as HTMLDivElement;
+  const playerCardMottoEditRow = document.getElementById('player-card-motto-edit-row') as HTMLDivElement;
+  const playerCardMottoInput = document.getElementById('player-card-motto-input') as HTMLInputElement;
+  const playerCardMottoSave = document.getElementById('player-card-motto-save') as HTMLButtonElement;
+  const cardRespectBtn = document.getElementById('card-respect-btn') as HTMLButtonElement;
+  const cardWhisperBtn = document.getElementById('card-whisper-btn') as HTMLButtonElement;
+  const cardFriendBtn = document.getElementById('card-friend-btn') as HTMLButtonElement;
+  const cardRightsBtn = document.getElementById('card-rights-btn') as HTMLButtonElement;
+  const cardKickBtn = document.getElementById('card-kick-btn') as HTMLButtonElement;
+
+  // Wardrobe Modal
+  const looksModal = document.getElementById('looks-modal') as HTMLDivElement;
+  const looksClose = document.getElementById('looks-close') as HTMLButtonElement;
+  const looksPreviewImg = document.getElementById('looks-preview-img') as HTMLImageElement;
+  const looksRotateLeft = document.getElementById('looks-rotate-left') as HTMLButtonElement;
+  const looksRotateRight = document.getElementById('looks-rotate-right') as HTMLButtonElement;
+  const looksFigureReadout = document.getElementById('looks-figure-readout') as HTMLDivElement;
+  const looksImportInput = document.getElementById('looks-import-input') as HTMLInputElement;
+  const looksImportBtn = document.getElementById('looks-import-btn') as HTMLButtonElement;
+  const looksImportStatus = document.getElementById('looks-import-status') as HTMLDivElement;
+  const looksRandomize = document.getElementById('looks-randomize') as HTMLButtonElement;
+  const looksApply = document.getElementById('looks-apply') as HTMLButtonElement;
+  const looksTabs = document.getElementById('looks-tabs') as HTMLDivElement;
+  const looksGender = document.getElementById('looks-gender') as HTMLSelectElement;
+  const looksClub = document.getElementById('looks-club') as HTMLSelectElement;
+  const looksSearch = document.getElementById('looks-search') as HTMLInputElement;
+  const looksGrid = document.getElementById('looks-grid') as HTMLDivElement;
+  const looksColorHead = document.getElementById('looks-color-head') as HTMLDivElement;
+  const looksColorC1 = document.getElementById('looks-color-c1') as HTMLButtonElement;
+  const looksColorC2 = document.getElementById('looks-color-c2') as HTMLButtonElement;
+  const looksPalette = document.getElementById('looks-palette') as HTMLDivElement;
+
+  // Account Modal
+  const accountModal = document.getElementById('account-modal') as HTMLDivElement;
+  const accountClose = document.getElementById('account-close') as HTMLButtonElement;
+  const accountAuthView = document.getElementById('account-auth-view') as HTMLDivElement;
+  const accountProfileView = document.getElementById('account-profile-view') as HTMLDivElement;
+  const authTabLogin = document.getElementById('auth-tab-login') as HTMLButtonElement;
+  const authTabRegister = document.getElementById('auth-tab-register') as HTMLButtonElement;
+  const accountAuthForm = document.getElementById('account-auth-form') as HTMLFormElement;
+  const authUsername = document.getElementById('auth-username') as HTMLInputElement;
+  const authPassword = document.getElementById('auth-password') as HTMLInputElement;
+  const authStatus = document.getElementById('auth-status') as HTMLDivElement;
+  const authSubmitBtn = document.getElementById('auth-submit-btn') as HTMLButtonElement;
+  const profileUsername = document.getElementById('profile-username') as HTMLDivElement;
+  const profileStats = document.getElementById('profile-stats') as HTMLDivElement;
+  const profileMottoInput = document.getElementById('profile-motto-input') as HTMLInputElement;
+  const profileMottoSave = document.getElementById('profile-motto-save') as HTMLButtonElement;
+  const profileStatus = document.getElementById('profile-status') as HTMLDivElement;
+  const accountMyRoomBtn = document.getElementById('account-myroom-btn') as HTMLButtonElement;
+  const accountLogoutBtn = document.getElementById('account-logout-btn') as HTMLButtonElement;
+
+  // Friends Modal
+  const friendsModal = document.getElementById('friends-modal') as HTMLDivElement;
+  const friendsClose = document.getElementById('friends-close') as HTMLButtonElement;
+  const friendsAddInput = document.getElementById('friends-add-input') as HTMLInputElement;
+  const friendsAddBtn = document.getElementById('friends-add-btn') as HTMLButtonElement;
+  const friendsList = document.getElementById('friends-list') as HTMLDivElement;
 
   const STYLE_PARTS: { part: AvatarColorPart; label: string }[] = [
     { part: 'hair', label: 'Hair' },
@@ -84,6 +203,562 @@ async function bootstrap(): Promise<void> {
   const swatchButtonsByPart = new Map<AvatarColorPart, HTMLButtonElement[]>();
   const pickerByPart = new Map<AvatarColorPart, HTMLInputElement>();
   const hexLabelByPart = new Map<AvatarColorPart, HTMLSpanElement>();
+  const seenChatKeys = new Set<string>();
+
+  let isWsConnected = false;
+  let currentUser: AccountUser | null = null;
+  let authMode: 'login' | 'register' = 'login';
+  let chatMode: 'say' | 'shout' = 'say';
+  let whisperTarget: { id: string; name: string } | null = null;
+  let selectedFurni: PlacedFurni | null = null;
+  let inspectedPlayer: RemotePlayerState | 'self' | null = null;
+  let toastTimer: number | null = null;
+
+  const showToast = (message: string, durationMs = 3400) => {
+    toastEl.textContent = message;
+    toastEl.classList.add('visible');
+    if (toastTimer !== null) {
+      window.clearTimeout(toastTimer);
+    }
+    toastTimer = window.setTimeout(() => {
+      toastTimer = null;
+      toastEl.classList.remove('visible');
+    }, durationMs);
+  };
+
+  const updateOnlineBadge = () => {
+    const count = loftScene.getOnlineCount();
+    connDot.classList.toggle('offline', !isWsConnected);
+    onlineBadge.classList.toggle('offline', !isWsConnected);
+    onlineBadge.textContent = isWsConnected ? `${count} online` : 'reconnecting...';
+    roomTitleText.textContent = loftScene.getRoomName() || 'Quiet Corner Loft';
+  };
+
+  const updateRightsUI = () => {
+    const hasRights = loftScene.getHasRights();
+    expandBtn.disabled = !hasRights;
+    propsBtn.disabled = !hasRights;
+    expandBtn.title = hasRights
+      ? 'Toggle Expand Room mode (B)'
+      : 'Room rights required to expand floorplan';
+    propsBtn.title = hasRights
+      ? 'Toggle loft obstacles for A* pathfinding'
+      : 'Room rights required to toggle props';
+    updateBuildUI();
+  };
+
+  const updateChatModeUI = () => {
+    chatModeBtn.textContent = chatMode === 'shout' ? 'Shout' : 'Say';
+    chatModeBtn.classList.toggle('active', chatMode === 'shout');
+    if (whisperTarget) {
+      whisperChip.classList.add('visible');
+      whisperTargetLabel.textContent = `Whisper: ${whisperTarget.name}`;
+    } else {
+      whisperChip.classList.remove('visible');
+    }
+  };
+
+  const updateEmoteButtonsUI = () => {
+    const act = loftScene.getLocalAction();
+    actionWaveBtn.classList.toggle('active', act === 'wav');
+    actionSitBtn.classList.toggle('active', act === 'sit');
+    actionDanceBtn.classList.toggle('active', act === 'dance');
+    actionDance2Btn.classList.toggle('active', act === 'dance2');
+    actionDance3Btn.classList.toggle('active', act === 'dance3');
+    actionDance4Btn.classList.toggle('active', act === 'dance4');
+  };
+
+  const updateFurniBarUI = (item: PlacedFurni | null) => {
+    selectedFurni = item;
+    if (!item) {
+      furniBar.classList.remove('visible');
+      return;
+    }
+    const canEdit = loftScene.getHasRights();
+    const isMyItem = currentUser && item.ownerId === currentUser.id;
+    furniBarName.textContent = item.name;
+    furniMoveBtn.style.display = canEdit ? '' : 'none';
+    furniRotateBtn.style.display = canEdit ? '' : 'none';
+    furniPickupBtn.style.display = canEdit || isMyItem ? '' : 'none';
+    furniBar.classList.add('visible');
+  };
+
+  const updatePlayerCardUI = () => {
+    if (!inspectedPlayer) {
+      playerCard.classList.remove('open');
+      return;
+    }
+
+    if (inspectedPlayer === 'self') {
+      const look = loftScene.getLocalLook();
+      playerCardImg.src =
+        look.figure || look.username
+          ? buildHabboAvatarUrl(look, 0, false)
+          : 'assets/sprites/avatar/idle_se.png';
+      playerCardName.textContent = currentUser?.username || loftScene.getNickname();
+      playerCardRole.textContent = loftScene.getIsOwner()
+        ? 'Room Owner'
+        : loftScene.getHasRights()
+        ? 'Room Rights'
+        : '';
+      playerCardRespects.textContent = `Respects: ${currentUser?.respectsReceived ?? 0}`;
+      const mottoText = currentUser?.motto ?? '';
+      playerCardMotto.textContent = mottoText || '(No motto set)';
+      playerCardMottoEditRow.style.display = currentUser ? 'flex' : 'none';
+      playerCardMottoInput.value = mottoText;
+      cardRespectBtn.style.display = 'none';
+      cardWhisperBtn.style.display = 'none';
+      cardFriendBtn.style.display = 'none';
+      cardRightsBtn.style.display = 'none';
+      cardKickBtn.style.display = 'none';
+      playerCard.classList.add('open');
+      return;
+    }
+
+    const latest =
+      loftScene.getRemotePlayers().find((p) => p.id === (inspectedPlayer as RemotePlayerState).id) ??
+      inspectedPlayer;
+    inspectedPlayer = latest;
+
+    const look = {
+      username: latest.habboUsername || undefined,
+      figure: latest.habboFigure || undefined,
+    };
+    playerCardImg.src =
+      look.figure || look.username
+        ? buildHabboAvatarUrl(look, 0, false)
+        : 'assets/sprites/avatar/idle_se.png';
+    playerCardName.textContent = latest.nickname;
+    playerCardRole.textContent = latest.isOwner
+      ? 'Room Owner'
+      : latest.hasRights
+      ? 'Room Rights'
+      : latest.accountId
+      ? 'Member'
+      : 'Guest';
+    playerCardRespects.textContent = `Respects: ${latest.respectsReceived ?? 0}`;
+    playerCardMotto.textContent = latest.motto || '(No motto)';
+    playerCardMottoEditRow.style.display = 'none';
+
+    const hasAccount = Boolean(latest.accountId);
+    cardRespectBtn.style.display = hasAccount && currentUser ? '' : 'none';
+    cardWhisperBtn.style.display = '';
+    cardFriendBtn.style.display = hasAccount && currentUser ? '' : 'none';
+    const showRights = loftScene.getIsOwner() && hasAccount && !latest.isOwner;
+    cardRightsBtn.style.display = showRights ? '' : 'none';
+    cardRightsBtn.textContent = latest.hasRights ? 'Remove Rights' : 'Give Rights';
+    cardKickBtn.style.display =
+      loftScene.getHasRights() && loftScene.getRoomId() !== 'loft-main' && !latest.isOwner
+        ? ''
+        : 'none';
+    playerCard.classList.add('open');
+  };
+
+  const updateAccountUI = () => {
+    if (currentUser) {
+      accountBtn.textContent = currentUser.username;
+      accountBtn.classList.add('active');
+      titleAccountBtn.textContent = `Signed in: ${currentUser.username}`;
+      nameBtn.textContent = currentUser.username;
+      nameBtn.title = 'Signed-in account username';
+      accountAuthView.style.display = 'none';
+      accountProfileView.style.display = 'flex';
+      profileUsername.textContent = currentUser.username;
+      profileStats.textContent = `Credits: ${currentUser.credits.toLocaleString()} · Respects: ${currentUser.respectsReceived}`;
+      profileMottoInput.value = currentUser.motto;
+    } else {
+      accountBtn.textContent = 'Account';
+      accountBtn.classList.remove('active');
+      titleAccountBtn.textContent = 'Sign In / Register';
+      nameBtn.textContent = loftScene.getNickname();
+      nameBtn.title = 'Change display name';
+      accountAuthView.style.display = 'flex';
+      accountProfileView.style.display = 'none';
+    }
+    if (inspectedPlayer === 'self') {
+      updatePlayerCardUI();
+    }
+  };
+
+  const formatChatTime = (ts: number): string => {
+    const d = new Date(ts);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  };
+
+  const clearChatHistoryUI = () => {
+    seenChatKeys.clear();
+    for (const el of Array.from(historyList.querySelectorAll('.history-item'))) {
+      el.remove();
+    }
+    historyEmpty.style.display = 'block';
+  };
+
+  const appendChatHistoryEntry = (msg: ChatMessageData): void => {
+    const dedupKey = msg.clientMsgId
+      ? `c:${msg.clientMsgId}`
+      : `s:${msg.id}:${msg.sender}:${msg.createdAt}:${msg.text}`;
+    if (seenChatKeys.has(dedupKey)) return;
+    seenChatKeys.add(dedupKey);
+
+    historyEmpty.style.display = 'none';
+    const item = document.createElement('div');
+    const modeClass = msg.mode === 'shout' ? ' shout' : msg.mode === 'whisper' ? ' whisper' : '';
+    item.className = `history-item${modeClass}`;
+
+    const timeEl = document.createElement('span');
+    timeEl.className = 'history-time';
+    timeEl.textContent = `[${formatChatTime(msg.createdAt)}]`;
+
+    const senderEl = document.createElement('span');
+    senderEl.className = 'history-sender';
+    if (msg.mode === 'whisper') {
+      senderEl.textContent = msg.whisperTo
+        ? `${msg.sender} -> ${msg.whisperTo}:`
+        : `${msg.sender} (whisper):`;
+    } else {
+      senderEl.textContent = `${msg.sender}:`;
+    }
+
+    const textEl = document.createElement('span');
+    textEl.className = 'history-text';
+    textEl.textContent = msg.text;
+
+    item.append(timeEl, senderEl, textEl);
+    historyList.appendChild(item);
+
+    while (historyList.children.length > 201) {
+      const first = historyList.children[1];
+      if (!first) break;
+      first.remove();
+    }
+
+    historyList.scrollTop = historyList.scrollHeight;
+  };
+
+  const updateMuteUI = () => {
+    const muted = audio.isMuted();
+    muteBtn.textContent = muted ? 'Sound: Off' : 'Sound: On';
+    muteBtn.classList.toggle('active', !muted);
+  };
+
+  const updatePropsUI = () => {
+    const enabled = loftScene.getPropsEnabled();
+    propsBtn.textContent = enabled ? 'Props: On' : 'Props: Off';
+    propsBtn.classList.toggle('active', enabled);
+  };
+
+  const updateBuildUI = () => {
+    const enabled = loftScene.getBuildMode();
+    expandBtn.textContent = enabled ? 'Expand: On' : 'Expand: Off';
+    expandBtn.classList.toggle('build-active', enabled);
+    buildHint.classList.toggle('visible', enabled && !topHud.classList.contains('hidden-hud'));
+  };
+
+  // Real-time WebSocket client
+  const realtime = new LoftRealtimeClient(
+    (event: ServerRealtimeEvent) => {
+      switch (event.type) {
+        case 'init': {
+          const prevRoomId = loftScene.getRoomId();
+          if (prevRoomId !== event.payload.roomId) {
+            clearChatHistoryUI();
+            inspectedPlayer = null;
+            updatePlayerCardUI();
+            updateFurniBarUI(null);
+          }
+          loftScene.applyRoomSync(event.payload);
+          navigatorCtrl.syncRoomState(event.payload);
+          for (const msg of event.payload.chatHistory) {
+            appendChatHistoryEntry(msg);
+          }
+          updatePropsUI();
+          updateRightsUI();
+          updateOnlineBadge();
+          updateEmoteButtonsUI();
+          break;
+        }
+        case 'error': {
+          showToast(event.message);
+          break;
+        }
+        case 'kicked': {
+          showToast(event.reason || 'You were removed from the room.');
+          enterRoom(event.fallbackRoomId || 'loft-main');
+          break;
+        }
+        case 'player:joined':
+        case 'player:updated': {
+          loftScene.upsertRemotePlayer(event.player);
+          updateOnlineBadge();
+          if (
+            inspectedPlayer &&
+            inspectedPlayer !== 'self' &&
+            inspectedPlayer.id === event.player.id
+          ) {
+            updatePlayerCardUI();
+          }
+          break;
+        }
+        case 'player:left': {
+          loftScene.removeRemotePlayer(event.id);
+          updateOnlineBadge();
+          if (inspectedPlayer && inspectedPlayer !== 'self' && inspectedPlayer.id === event.id) {
+            inspectedPlayer = null;
+            updatePlayerCardUI();
+          }
+          if (whisperTarget && whisperTarget.id === event.id) {
+            whisperTarget = null;
+            updateChatModeUI();
+          }
+          break;
+        }
+        case 'player:moved': {
+          loftScene.moveRemotePlayer(event.id, event.col, event.row, event.facing);
+          break;
+        }
+        case 'player:action': {
+          loftScene.setRemotePlayerAction(event.id, event.action);
+          break;
+        }
+        case 'player:typing': {
+          loftScene.setRemotePlayerTyping(event.id, event.typing);
+          break;
+        }
+        case 'chat:message': {
+          const msg = event.message;
+          if (msg.clientMsgId && seenChatKeys.has(`c:${msg.clientMsgId}`)) {
+            break;
+          }
+          loftScene.receiveRemoteChat(msg);
+          break;
+        }
+        case 'room:tile_added': {
+          loftScene.addTile(event.col, event.row, false, true);
+          break;
+        }
+        case 'room:tile_removed': {
+          loftScene.removeTile(event.col, event.row, false, true);
+          break;
+        }
+        case 'room:props': {
+          loftScene.setPropsEnabled(event.enabled, true);
+          updatePropsUI();
+          break;
+        }
+        case 'room:settings': {
+          loftScene.applyRoomSettings(event);
+          navigatorCtrl.syncSettingsUpdate(event);
+          roomTitleText.textContent = event.name;
+          break;
+        }
+        case 'room:rights': {
+          navigatorCtrl.updateRightsList(event.rightsList);
+          if (currentUser) {
+            const has =
+              loftScene.getIsOwner() ||
+              event.rightsList.some((r) => r.accountId === currentUser?.id);
+            loftScene.setLocalRights(loftScene.getIsOwner(), has);
+            updateRightsUI();
+          }
+          break;
+        }
+        case 'furni:placed': {
+          loftScene.upsertPlacedFurni(event.item);
+          void furniCatalog.refreshInventory();
+          break;
+        }
+        case 'furni:updated': {
+          loftScene.upsertPlacedFurni(event.item);
+          break;
+        }
+        case 'furni:removed': {
+          loftScene.removePlacedFurni(event.id);
+          void furniCatalog.refreshInventory();
+          break;
+        }
+      }
+    },
+    (connected) => {
+      isWsConnected = connected;
+      updateOnlineBadge();
+    }
+  );
+
+  const enterRoom = (roomId: string) => {
+    realtime.setRoomId(roomId);
+    const nextUrl = new URL(window.location.href);
+    if (roomId === 'loft-main') {
+      nextUrl.searchParams.delete('room');
+    } else {
+      nextUrl.searchParams.set('room', roomId);
+    }
+    window.history.replaceState(null, '', nextUrl.toString());
+    realtime.sendJoinNow();
+  };
+
+  const broadcastProfile = () => {
+    realtime.send({
+      type: 'profile',
+      nickname: currentUser?.username ?? loftScene.getNickname(),
+      motto: currentUser?.motto,
+      avatarColors: loftScene.getAvatarColors(),
+      habboUsername: loftScene.getHabboUsername(),
+      habboFigure: loftScene.getHabboFigure(),
+    });
+  };
+
+  const openAccountModal = (hint?: string) => {
+    if (hint) {
+      authStatus.textContent = hint;
+      authStatus.className = 'habbo-status err';
+    } else {
+      authStatus.textContent = '';
+    }
+    profileStatus.textContent = '';
+    updateAccountUI();
+    accountModal.classList.add('open');
+  };
+
+  const furniCatalog = new FurniCatalogController({
+    modal: document.getElementById('furni-modal') as HTMLDivElement,
+    closeBtn: document.getElementById('furni-close') as HTMLButtonElement,
+    tabCatalogBtn: document.getElementById('furni-tab-catalog') as HTMLButtonElement,
+    tabInventoryBtn: document.getElementById('furni-tab-inventory') as HTMLButtonElement,
+    catalogControlsEl: document.getElementById('furni-controls') as HTMLDivElement,
+    searchInput: document.getElementById('furni-search') as HTMLInputElement,
+    categorySelect: document.getElementById('furni-category') as HTMLSelectElement,
+    sortSelect: document.getElementById('furni-sort') as HTMLSelectElement,
+    gridEl: document.getElementById('furni-grid') as HTMLDivElement,
+    footerInfoEl: document.getElementById('furni-footer-info') as HTMLDivElement,
+    loadMoreBtn: document.getElementById('furni-load-more') as HTMLButtonElement,
+    isSignedIn: () => currentUser !== null,
+    onRequireAuth: (message) => openAccountModal(message),
+    onStartPlacement: (draft) => {
+      loftScene.startFurniPlacement(draft);
+      if (loftScene.isPlacingFurni()) {
+        showToast(`Click floor tile to place "${draft.name}". Press R to rotate, Esc to cancel.`, 4500);
+      }
+    },
+    onToast: (m) => showToast(m),
+    onClickSfx: () => {
+      audio.unlockAndStart();
+      audio.playClick();
+    },
+  });
+
+  const navigatorCtrl = new NavigatorController({
+    modal: document.getElementById('navigator-modal') as HTMLDivElement,
+    closeBtn: document.getElementById('nav-close') as HTMLButtonElement,
+    tabs: {
+      active: document.getElementById('nav-tab-active') as HTMLButtonElement,
+      all: document.getElementById('nav-tab-all') as HTMLButtonElement,
+      mine: document.getElementById('nav-tab-mine') as HTMLButtonElement,
+      create: document.getElementById('nav-tab-create') as HTMLButtonElement,
+      settings: document.getElementById('nav-tab-settings') as HTMLButtonElement,
+    },
+    listPane: document.getElementById('nav-list-pane') as HTMLDivElement,
+    searchInput: document.getElementById('nav-search') as HTMLInputElement,
+    refreshBtn: document.getElementById('nav-refresh') as HTMLButtonElement,
+    roomsListEl: document.getElementById('nav-rooms-list') as HTMLDivElement,
+    createPane: document.getElementById('nav-create-pane') as HTMLDivElement,
+    createForm: document.getElementById('nav-create-form') as HTMLFormElement,
+    createNameInput: document.getElementById('nav-create-name') as HTMLInputElement,
+    createDescInput: document.getElementById('nav-create-desc') as HTMLInputElement,
+    createAccessSelect: document.getElementById('nav-create-access') as HTMLSelectElement,
+    createSizeSelect: document.getElementById('nav-create-size') as HTMLSelectElement,
+    createStatusEl: document.getElementById('nav-create-status') as HTMLDivElement,
+    settingsPane: document.getElementById('nav-settings-pane') as HTMLDivElement,
+    settingsForm: document.getElementById('nav-settings-form') as HTMLFormElement,
+    settingsNameInput: document.getElementById('nav-set-name') as HTMLInputElement,
+    settingsDescInput: document.getElementById('nav-set-desc') as HTMLInputElement,
+    settingsAccessSelect: document.getElementById('nav-set-access') as HTMLSelectElement,
+    settingsMaxSelect: document.getElementById('nav-set-max') as HTMLSelectElement,
+    settingsWallColor: document.getElementById('nav-set-wall') as HTMLInputElement,
+    settingsFloorColor: document.getElementById('nav-set-floor') as HTMLInputElement,
+    settingsStatusEl: document.getElementById('nav-settings-status') as HTMLDivElement,
+    rightsGrantInput: document.getElementById('nav-rights-input') as HTMLInputElement,
+    rightsGrantBtn: document.getElementById('nav-rights-grant') as HTMLButtonElement,
+    rightsListEl: document.getElementById('nav-rights-list') as HTMLDivElement,
+    isSignedIn: () => currentUser !== null,
+    getCurrentRoomId: () => loftScene.getRoomId(),
+    onEnterRoom: (roomId) => enterRoom(roomId),
+    onRequireAuth: (message) => openAccountModal(message),
+    onToast: (m) => showToast(m),
+    onClickSfx: () => {
+      audio.unlockAndStart();
+      audio.playClick();
+    },
+  });
+
+  realtime.setJoinProvider(() => {
+    const snap = loftScene.getStateSnapshot();
+    return {
+      type: 'join',
+      roomId: realtime.roomId,
+      authToken: getAuthToken() ?? undefined,
+      nickname: currentUser?.username ?? snap.player.nickname,
+      col: snap.player.col,
+      row: snap.player.row,
+      facing: snap.player.facing,
+      avatarColors: snap.avatarColors,
+      habboUsername: snap.player.habboUsername,
+      habboFigure: snap.player.habboFigure,
+    };
+  });
+
+  loftScene.setRealtimeHooks({
+    onMove: (col, row, facing) => {
+      realtime.send({ type: 'move', col, row, facing });
+      updateEmoteButtonsUI();
+    },
+    onChat: (text, clientMsgId, mode, whisperToId) => {
+      realtime.send({ type: 'chat', text, clientMsgId, mode, whisperToId });
+    },
+    onTyping: (typing) => {
+      realtime.send({ type: 'typing', typing });
+    },
+    onAction: (action) => {
+      realtime.send({ type: 'action', action });
+      updateEmoteButtonsUI();
+    },
+    onTileAdd: (col, row) => {
+      realtime.send({ type: 'tile:add', col, row });
+    },
+    onTileRemove: (col, row) => {
+      realtime.send({ type: 'tile:remove', col, row });
+    },
+    onPropsChange: (enabled) => {
+      realtime.send({ type: 'props:set', enabled });
+    },
+    onFurniPlace: (draft, col, row) => {
+      realtime.send({
+        type: 'furni:place',
+        classname: draft.classname,
+        revision: draft.revision,
+        col,
+        row,
+        dir: draft.dir,
+      });
+    },
+    onFurniMove: (id, col, row, dir) => {
+      realtime.send({ type: 'furni:move', id, col, row, dir });
+    },
+    onFurniState: (id) => {
+      realtime.send({ type: 'furni:state', id });
+    },
+    onSelectFurni: (item) => {
+      updateFurniBarUI(item);
+    },
+    onSelectPlayer: (player) => {
+      inspectedPlayer = player;
+      updatePlayerCardUI();
+    },
+    onToast: (message) => {
+      showToast(message);
+    },
+  });
 
   const persistColors = (colors: AvatarColors) => {
     saveSetting('avatar_colors', JSON.stringify(colors));
@@ -116,6 +791,18 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const setHistoryPanelOpen = (open: boolean) => {
+    historyPanel.classList.toggle('open', open);
+    historyBtn.classList.toggle('active', open);
+    if (open) {
+      historyList.scrollTop = historyList.scrollHeight;
+    }
+  };
+
+  loftScene.setOnChatMessage((msg) => {
+    appendChatHistoryEntry(msg);
+  });
+
   const setHabboStatusUI = (text: string, state: 'idle' | 'ok' | 'err' = 'idle') => {
     habboPanelStatus.textContent = text;
     habboPanelStatus.className = `habbo-status${state === 'idle' ? '' : ` ${state}`}`;
@@ -124,15 +811,40 @@ async function bootstrap(): Promise<void> {
   };
 
   const syncHabboUI = () => {
-    const active = loftScene.getHabboUsername();
-    habboBtn.classList.toggle('active', active.length > 0);
-    if (active) {
-      habboPanelInput.value = active;
-      habboTitleInput.value = active;
-      setHabboStatusUI(`Loaded: ${active}`, 'ok');
-    } else {
+    const activeUser = loftScene.getHabboUsername();
+    const activeFigure = loftScene.getHabboFigure();
+    const hasLook = activeUser.length > 0 || activeFigure.length > 0;
+    habboBtn.classList.toggle('active', activeUser.length > 0);
+    looksBtn.classList.toggle('active', activeFigure.length > 0);
+    if (activeUser) {
+      habboPanelInput.value = activeUser;
+      habboTitleInput.value = activeUser;
+      setHabboStatusUI(`Loaded: ${activeUser}`, 'ok');
+    } else if (activeFigure) {
+      setHabboStatusUI('Custom wardrobe look active', 'ok');
+    } else if (!hasLook) {
       setHabboStatusUI('Using default avatar', 'idle');
     }
+  };
+
+  const applyHabboFigure = async (figure: string, linkedUsername = ''): Promise<boolean> => {
+    const clean = figure.trim().slice(0, 260);
+    if (!clean) {
+      loftScene.clearHabboUsername();
+      saveSetting('habbo_figure', '');
+      saveSetting('habbo_username', '');
+      syncHabboUI();
+      broadcastProfile();
+      return true;
+    }
+    const ok = await loftScene.setHabboFigure(clean, linkedUsername);
+    if (ok) {
+      saveSetting('habbo_figure', clean);
+      saveSetting('habbo_username', linkedUsername);
+      syncHabboUI();
+      broadcastProfile();
+    }
+    return ok;
   };
 
   const applyHabboUsername = async (rawName: string): Promise<boolean> => {
@@ -140,9 +852,11 @@ async function bootstrap(): Promise<void> {
     if (!clean) {
       loftScene.clearHabboUsername();
       saveSetting('habbo_username', '');
+      saveSetting('habbo_figure', '');
       habboPanelInput.value = '';
       habboTitleInput.value = '';
       syncHabboUI();
+      broadcastProfile();
       return true;
     }
 
@@ -150,18 +864,179 @@ async function bootstrap(): Promise<void> {
     habboTitleStatus.textContent = `Loading ${clean}...`;
     habboTitleStatus.className = 'habbo-title-status';
 
-    const ok = await loftScene.setHabboUsername(clean);
+    const [ok, userData] = await Promise.all([
+      loftScene.setHabboUsername(clean),
+      lookupHabboUser(clean),
+    ]);
+
     if (ok) {
       saveSetting('habbo_username', clean);
+      if (userData?.figureString) {
+        saveSetting('habbo_figure', userData.figureString);
+        await loftScene.setHabboFigure(userData.figureString, userData.name || clean);
+      } else {
+        saveSetting('habbo_figure', '');
+      }
       syncHabboUI();
+      broadcastProfile();
       return true;
     }
+
     habboBtn.classList.toggle('active', loftScene.getHabboUsername().length > 0);
     setHabboStatusUI(`Could not load "${clean}"`, 'err');
     return false;
   };
 
-  // Build customization rows dynamically from AVATAR_COLOR_PRESETS
+  const applySignedInUser = (user: AccountUser | null) => {
+    currentUser = user;
+    if (user) {
+      loftScene.setNickname(user.username);
+      loftScene.setAvatarColors(normalizeAvatarColors(user.avatarColors));
+      syncStylePanelUI();
+      if (user.habboFigure) {
+        void loftScene.setHabboFigure(user.habboFigure, user.habboUsername);
+      } else if (user.habboUsername) {
+        void loftScene.setHabboUsername(user.habboUsername);
+      }
+      syncHabboUI();
+    }
+    updateAccountUI();
+  };
+
+  const wardrobe = new HabboWardrobeController({
+    modal: looksModal,
+    closeBtn: looksClose,
+    previewImg: looksPreviewImg,
+    rotateLeftBtn: looksRotateLeft,
+    rotateRightBtn: looksRotateRight,
+    figureReadout: looksFigureReadout,
+    importInput: looksImportInput,
+    importBtn: looksImportBtn,
+    importStatus: looksImportStatus,
+    randomizeBtn: looksRandomize,
+    applyBtn: looksApply,
+    tabsEl: looksTabs,
+    genderSelect: looksGender,
+    clubSelect: looksClub,
+    searchInput: looksSearch,
+    gridEl: looksGrid,
+    colorHeaderEl: looksColorHead,
+    colorChannel1Btn: looksColorC1,
+    colorChannel2Btn: looksColorC2,
+    paletteEl: looksPalette,
+    onApplyLook: async (figure, linkedUsername = '') => {
+      return applyHabboFigure(figure, linkedUsername);
+    },
+    onClickSfx: () => {
+      audio.unlockAndStart();
+      audio.playClick();
+    },
+  });
+
+  const openWardrobe = async () => {
+    if (wardrobe.isOpen()) {
+      wardrobe.close();
+      looksBtn.classList.toggle('active', loftScene.getHabboFigure().length > 0);
+      return;
+    }
+    looksBtn.classList.add('active');
+    await wardrobe.open(loftScene.getHabboFigure(), loftScene.getHabboUsername());
+  };
+
+  // Friends Console loader
+  const refreshFriendsList = async () => {
+    if (!currentUser) {
+      friendsList.innerHTML =
+        '<div class="looks-loading">Sign in or create an account to add friends and follow them to rooms!</div>';
+      return;
+    }
+    friendsList.innerHTML = '<div class="looks-loading">Loading friends...</div>';
+    try {
+      const res = await apiFetch<{ friends: FriendEntry[] }>('/api/friends');
+      friendsList.innerHTML = '';
+      if (res.friends.length === 0) {
+        friendsList.innerHTML =
+          '<div class="looks-loading">No friends yet. Add someone by username above or click an avatar!</div>';
+        return;
+      }
+
+      for (const f of res.friends) {
+        const card = document.createElement('div');
+        card.className = 'friend-card';
+
+        const info = document.createElement('div');
+        info.className = 'friend-info';
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'friend-name case-text';
+        nameEl.textContent = `${f.username}${f.online ? ' (Online)' : ''}`;
+
+        const subEl = document.createElement('div');
+        subEl.className = 'friend-sub case-text';
+        if (f.direction === 'incoming') {
+          subEl.textContent = 'Incoming friend request';
+        } else if (f.direction === 'outgoing') {
+          subEl.textContent = 'Request pending...';
+        } else if (f.online && f.currentRoomName) {
+          subEl.textContent = `In room: ${f.currentRoomName}`;
+        } else {
+          subEl.textContent = f.motto || 'Offline';
+        }
+
+        info.append(nameEl, subEl);
+        card.appendChild(info);
+
+        const btns = document.createElement('div');
+        btns.style.display = 'flex';
+        btns.style.gap = '4px';
+
+        if (f.direction === 'incoming') {
+          const accBtn = document.createElement('button');
+          accBtn.type = 'button';
+          accBtn.className = 'mini-btn active';
+          accBtn.textContent = 'Accept';
+          accBtn.addEventListener('click', async () => {
+            await apiFetch('/api/friends/respond', {
+              method: 'POST',
+              body: JSON.stringify({ friendshipId: f.friendshipId, accept: true }),
+            });
+            await refreshFriendsList();
+          });
+          const decBtn = document.createElement('button');
+          decBtn.type = 'button';
+          decBtn.className = 'mini-btn danger';
+          decBtn.textContent = 'Decline';
+          decBtn.addEventListener('click', async () => {
+            await apiFetch('/api/friends/respond', {
+              method: 'POST',
+              body: JSON.stringify({ friendshipId: f.friendshipId, accept: false }),
+            });
+            await refreshFriendsList();
+          });
+          btns.append(accBtn, decBtn);
+        } else if (f.direction === 'accepted' && f.online && f.currentRoomId) {
+          const followBtn = document.createElement('button');
+          followBtn.type = 'button';
+          followBtn.className = 'mini-btn active';
+          followBtn.textContent = 'Follow';
+          followBtn.addEventListener('click', () => {
+            friendsModal.classList.remove('open');
+            enterRoom(f.currentRoomId!);
+          });
+          btns.appendChild(followBtn);
+        }
+
+        card.appendChild(btns);
+        friendsList.appendChild(card);
+      }
+    } catch (err) {
+      friendsList.innerHTML = `<div class="looks-loading">${
+        err instanceof Error ? err.message : 'Unable to load friends'
+      }</div>`;
+    }
+  };
+
+  // Build avatar color customization rows
   for (const { part, label } of STYLE_PARTS) {
     const row = document.createElement('div');
     row.className = 'customize-row';
@@ -197,6 +1072,7 @@ async function bootstrap(): Promise<void> {
         const updated = loftScene.setAvatarColors({ [part]: presetHex });
         persistColors(updated);
         syncStylePanelUI();
+        broadcastProfile();
       });
       buttons.push(btn);
       strip.appendChild(btn);
@@ -217,6 +1093,7 @@ async function bootstrap(): Promise<void> {
       const updated = loftScene.setAvatarColors({ [part]: picker.value });
       persistColors(updated);
       syncStylePanelUI();
+      broadcastProfile();
     });
     pickerByPart.set(part, picker);
     pickerWrap.appendChild(picker);
@@ -227,24 +1104,60 @@ async function bootstrap(): Promise<void> {
   }
   syncStylePanelUI();
 
-  const updateMuteUI = () => {
-    const muted = audio.isMuted();
-    muteBtn.textContent = muted ? 'Sound: Off' : 'Sound: On';
-    muteBtn.classList.toggle('active', !muted);
+  // Boot sequence: check auth session first so initial WS join includes auth token, then connect
+  const bootAccountAndSettings = async () => {
+    const [savedName, savedMuted, savedColorsRaw, savedHabbo, savedFigure, authRes] =
+      await Promise.all([
+        loadSetting('nickname', 'You'),
+        loadSetting('muted', '0'),
+        loadSetting('avatar_colors', ''),
+        loadSetting('habbo_username', ''),
+        loadSetting('habbo_figure', ''),
+        apiFetch<{ user: AccountUser | null; token: string | null }>('/api/auth/me').catch(() => ({
+          user: null,
+          token: null,
+        })),
+      ]);
+
+    if (savedMuted === '1') {
+      audio.setMuted(true);
+      updateMuteUI();
+    }
+    if (savedColorsRaw) {
+      try {
+        const parsed = JSON.parse(savedColorsRaw) as Partial<AvatarColors>;
+        loftScene.setAvatarColors(normalizeAvatarColors(parsed));
+        syncStylePanelUI();
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
+    if (savedName) {
+      loftScene.setNickname(savedName);
+      nameBtn.textContent = loftScene.getNickname();
+      nicknameInput.value = loftScene.getNickname();
+    }
+    if (savedFigure) {
+      if (savedHabbo) {
+        habboTitleInput.value = savedHabbo;
+        habboPanelInput.value = savedHabbo;
+      }
+      await applyHabboFigure(savedFigure, savedHabbo || '');
+    } else if (savedHabbo) {
+      habboTitleInput.value = savedHabbo;
+      habboPanelInput.value = savedHabbo;
+      await applyHabboUsername(savedHabbo);
+    }
+
+    if (authRes.user && authRes.token) {
+      setAuthToken(authRes.token);
+      applySignedInUser(authRes.user);
+    }
+
+    realtime.connect();
   };
 
-  const updatePropsUI = () => {
-    const enabled = loftScene.getPropsEnabled();
-    propsBtn.textContent = enabled ? 'Props: On' : 'Props: Off';
-    propsBtn.classList.toggle('active', enabled);
-  };
-
-  const updateBuildUI = () => {
-    const enabled = loftScene.getBuildMode();
-    expandBtn.textContent = enabled ? 'Expand: On' : 'Expand: Off';
-    expandBtn.classList.toggle('build-active', enabled);
-    buildHint.classList.toggle('visible', enabled && !topHud.classList.contains('hidden-hud'));
-  };
+  void bootAccountAndSettings();
 
   const enterLoft = () => {
     if (titleOverlay.classList.contains('hidden')) return;
@@ -258,9 +1171,11 @@ async function bootstrap(): Promise<void> {
     loftScene.startPlaying();
     updateMuteUI();
     updatePropsUI();
-    updateBuildUI();
+    updateRightsUI();
+    updateOnlineBadge();
     syncStylePanelUI();
     syncHabboUI();
+    updateAccountUI();
   };
 
   startBtn.addEventListener('click', (e) => {
@@ -268,10 +1183,69 @@ async function bootstrap(): Promise<void> {
     enterLoft();
   });
 
+  titleAccountBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    audio.unlockAndStart();
+    audio.playClick();
+    openAccountModal();
+  });
+
   titleOverlay.addEventListener('click', (e) => {
     if (e.target === titleOverlay) {
       enterLoft();
     }
+  });
+
+  // Top HUD buttons
+  accountBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    openAccountModal();
+  });
+
+  roomsBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    if (navigatorCtrl.isOpen()) navigatorCtrl.close();
+    else void navigatorCtrl.open('active');
+  });
+
+  furniBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    if (furniCatalog.isOpen()) furniCatalog.close();
+    else void furniCatalog.open('catalog');
+  });
+
+  friendsBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    friendsModal.classList.add('open');
+    void refreshFriendsList();
+  });
+
+  historyBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    setHistoryPanelOpen(!historyPanel.classList.contains('open'));
+  });
+
+  historyClose.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    setHistoryPanelOpen(false);
+  });
+
+  historyClear.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    clearChatHistoryUI();
+  });
+
+  looksBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    void openWardrobe();
   });
 
   habboBtn.addEventListener('click', () => {
@@ -292,18 +1266,6 @@ async function bootstrap(): Promise<void> {
     void applyHabboUsername(habboTitleInput.value);
   });
 
-  habboTitleInput.addEventListener('focus', () => loftScene.setInputFocused(true));
-  habboTitleInput.addEventListener('blur', () => loftScene.setInputFocused(false));
-  habboTitleInput.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      audio.unlockAndStart();
-      audio.playClick();
-      void applyHabboUsername(habboTitleInput.value);
-    }
-  });
-
   habboPanelLoad.addEventListener('click', () => {
     audio.unlockAndStart();
     audio.playClick();
@@ -314,20 +1276,6 @@ async function bootstrap(): Promise<void> {
     audio.unlockAndStart();
     audio.playClick();
     void applyHabboUsername('');
-  });
-
-  habboPanelInput.addEventListener('focus', () => loftScene.setInputFocused(true));
-  habboPanelInput.addEventListener('blur', () => loftScene.setInputFocused(false));
-  habboPanelInput.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      audio.unlockAndStart();
-      audio.playClick();
-      void applyHabboUsername(habboPanelInput.value);
-    } else if (e.key === 'Escape') {
-      habboPanelInput.blur();
-    }
   });
 
   styleBtn.addEventListener('click', () => {
@@ -348,6 +1296,7 @@ async function bootstrap(): Promise<void> {
     const updated = loftScene.resetAvatarColors();
     persistColors(updated);
     syncStylePanelUI();
+    broadcastProfile();
   });
 
   muteBtn.addEventListener('click', () => {
@@ -372,7 +1321,338 @@ async function bootstrap(): Promise<void> {
     updatePropsUI();
   });
 
-  // Chat input typing indicator & submission
+  // Emotes & Chat Mode bar
+  chatModeBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    chatMode = chatMode === 'say' ? 'shout' : 'say';
+    updateChatModeUI();
+  });
+
+  whisperClearBtn.addEventListener('click', () => {
+    whisperTarget = null;
+    updateChatModeUI();
+  });
+
+  const toggleEmote = (action: AvatarAction) => {
+    audio.unlockAndStart();
+    audio.playClick();
+    const next = loftScene.getLocalAction() === action ? '' : action;
+    loftScene.setLocalAction(next);
+    updateEmoteButtonsUI();
+  };
+
+  actionWaveBtn.addEventListener('click', () => toggleEmote('wav'));
+  actionSitBtn.addEventListener('click', () => toggleEmote('sit'));
+  actionDanceBtn.addEventListener('click', () => toggleEmote('dance'));
+  actionDance2Btn.addEventListener('click', () => toggleEmote('dance2'));
+  actionDance3Btn.addEventListener('click', () => toggleEmote('dance3'));
+  actionDance4Btn.addEventListener('click', () => toggleEmote('dance4'));
+  actionStandBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    loftScene.setLocalAction('');
+    updateEmoteButtonsUI();
+  });
+
+  // Selected Furni Action Bar
+  furniBarClose.addEventListener('click', () => {
+    loftScene.selectFurni(null);
+  });
+
+  furniMoveBtn.addEventListener('click', () => {
+    if (!selectedFurni) return;
+    audio.unlockAndStart();
+    audio.playClick();
+    loftScene.startFurniPlacement({
+      classname: selectedFurni.classname,
+      revision: selectedFurni.revision,
+      name: selectedFurni.name,
+      xdim: selectedFurni.xdim,
+      ydim: selectedFurni.ydim,
+      canSit: selectedFurni.canSit,
+      canLay: selectedFurni.canLay,
+      canStand: selectedFurni.canStand,
+      height: selectedFurni.height,
+      dir: selectedFurni.dir,
+      moveFurniId: selectedFurni.id,
+    });
+    showToast(`Click tile to move "${selectedFurni.name}". Press R to rotate, Esc to cancel.`);
+  });
+
+  furniRotateBtn.addEventListener('click', () => {
+    if (!selectedFurni) return;
+    audio.unlockAndStart();
+    audio.playClick();
+    const dirs = [0, 2, 4, 6];
+    const nextDir = dirs[(dirs.indexOf(selectedFurni.dir) + 1) % dirs.length];
+    realtime.send({
+      type: 'furni:move',
+      id: selectedFurni.id,
+      col: selectedFurni.col,
+      row: selectedFurni.row,
+      dir: nextDir,
+    });
+  });
+
+  furniUseBtn.addEventListener('click', () => {
+    if (!selectedFurni) return;
+    audio.unlockAndStart();
+    audio.playClick();
+    if (selectedFurni.canSit || selectedFurni.canLay) {
+      loftScene.walkTo(selectedFurni.col, selectedFurni.row, true);
+    } else {
+      realtime.send({ type: 'furni:state', id: selectedFurni.id });
+    }
+  });
+
+  furniPickupBtn.addEventListener('click', () => {
+    if (!selectedFurni) return;
+    audio.unlockAndStart();
+    audio.playClick();
+    realtime.send({ type: 'furni:pickup', id: selectedFurni.id });
+    loftScene.selectFurni(null);
+  });
+
+  // Player Infostand Card Actions
+  playerCardClose.addEventListener('click', () => {
+    inspectedPlayer = null;
+    updatePlayerCardUI();
+  });
+
+  playerCardMottoSave.addEventListener('click', async () => {
+    if (!currentUser) return;
+    try {
+      const res = await apiFetch<{ user: AccountUser }>('/api/auth/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ motto: playerCardMottoInput.value.trim() }),
+      });
+      currentUser = res.user;
+      updatePlayerCardUI();
+      updateAccountUI();
+      showToast('Motto updated!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update motto');
+    }
+  });
+
+  cardRespectBtn.addEventListener('click', async () => {
+    if (!inspectedPlayer || inspectedPlayer === 'self' || !inspectedPlayer.accountId) return;
+    try {
+      const res = await apiFetch<{ ok: boolean; error?: string; respectsReceived?: number }>(
+        '/api/respect',
+        {
+          method: 'POST',
+          body: JSON.stringify({ targetAccountId: inspectedPlayer.accountId }),
+        }
+      );
+      if (!res.ok) {
+        showToast(res.error || 'Respect limit reached');
+      } else {
+        showToast(`You respected ${inspectedPlayer.nickname}!`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to respect');
+    }
+  });
+
+  cardWhisperBtn.addEventListener('click', () => {
+    if (!inspectedPlayer || inspectedPlayer === 'self') return;
+    whisperTarget = { id: inspectedPlayer.id, name: inspectedPlayer.nickname };
+    updateChatModeUI();
+    chatInput.focus();
+  });
+
+  cardFriendBtn.addEventListener('click', async () => {
+    if (!inspectedPlayer || inspectedPlayer === 'self' || !inspectedPlayer.accountId) return;
+    try {
+      await apiFetch('/api/friends/request', {
+        method: 'POST',
+        body: JSON.stringify({ accountId: inspectedPlayer.accountId }),
+      });
+      showToast(`Friend request sent to ${inspectedPlayer.nickname}!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not send friend request');
+    }
+  });
+
+  cardRightsBtn.addEventListener('click', () => {
+    if (!inspectedPlayer || inspectedPlayer === 'self' || !inspectedPlayer.accountId) return;
+    realtime.send({
+      type: inspectedPlayer.hasRights ? 'room:rights_revoke' : 'room:rights_grant',
+      accountId: inspectedPlayer.accountId,
+    });
+  });
+
+  cardKickBtn.addEventListener('click', () => {
+    if (!inspectedPlayer || inspectedPlayer === 'self') return;
+    realtime.send({ type: 'room:kick', targetId: inspectedPlayer.id });
+    inspectedPlayer = null;
+    updatePlayerCardUI();
+  });
+
+  // Account Modal Auth & Profile Handlers
+  const switchAuthTab = (mode: 'login' | 'register') => {
+    authMode = mode;
+    authTabLogin.classList.toggle('active', mode === 'login');
+    authTabRegister.classList.toggle('active', mode === 'register');
+    authSubmitBtn.textContent = mode === 'login' ? 'Sign In' : 'Create Account';
+    authStatus.textContent = '';
+  };
+
+  authTabLogin.addEventListener('click', () => switchAuthTab('login'));
+  authTabRegister.addEventListener('click', () => switchAuthTab('register'));
+  accountClose.addEventListener('click', () => accountModal.classList.remove('open'));
+  accountModal.addEventListener('click', (e) => {
+    if (e.target === accountModal) accountModal.classList.remove('open');
+  });
+
+  accountAuthForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = authUsername.value.trim();
+    const password = authPassword.value;
+    authStatus.textContent = authMode === 'login' ? 'Signing in...' : 'Creating account...';
+    authStatus.className = 'habbo-status';
+    try {
+      const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+      const res = await apiFetch<{ user: AccountUser; token: string; starterRoomId?: string }>(
+        endpoint,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            username,
+            password,
+            habboUsername: loftScene.getHabboUsername(),
+            habboFigure: loftScene.getHabboFigure(),
+            avatarColors: loftScene.getAvatarColors(),
+          }),
+        }
+      );
+      setAuthToken(res.token);
+      applySignedInUser(res.user);
+      authPassword.value = '';
+      accountModal.classList.remove('open');
+      if (res.starterRoomId) {
+        enterRoom(res.starterRoomId);
+        showToast(`Welcome ${res.user.username}! Entered your personal loft.`);
+      } else {
+        realtime.sendJoinNow();
+        showToast(`Signed in as ${res.user.username}`);
+      }
+    } catch (err) {
+      authStatus.textContent = err instanceof Error ? err.message : 'Authentication failed';
+      authStatus.className = 'habbo-status err';
+    }
+  });
+
+  profileMottoSave.addEventListener('click', async () => {
+    if (!currentUser) return;
+    try {
+      const res = await apiFetch<{ user: AccountUser }>('/api/auth/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ motto: profileMottoInput.value.trim() }),
+      });
+      currentUser = res.user;
+      updateAccountUI();
+      profileStatus.textContent = 'Motto saved!';
+      profileStatus.className = 'habbo-status ok';
+    } catch (err) {
+      profileStatus.textContent = err instanceof Error ? err.message : 'Error saving motto';
+      profileStatus.className = 'habbo-status err';
+    }
+  });
+
+  accountMyRoomBtn.addEventListener('click', async () => {
+    accountModal.classList.remove('open');
+    try {
+      const res = await apiFetch<{ rooms: { id: string }[] }>('/api/rooms?filter=mine');
+      if (res.rooms.length > 0) {
+        enterRoom(res.rooms[0].id);
+      } else {
+        void navigatorCtrl.open('create');
+      }
+    } catch {
+      void navigatorCtrl.open('mine');
+    }
+  });
+
+  accountLogoutBtn.addEventListener('click', async () => {
+    await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+    setAuthToken(null);
+    applySignedInUser(null);
+    accountModal.classList.remove('open');
+    realtime.sendJoinNow();
+    showToast('Signed out');
+  });
+
+  // Friends Modal handlers
+  friendsClose.addEventListener('click', () => friendsModal.classList.remove('open'));
+  friendsModal.addEventListener('click', (e) => {
+    if (e.target === friendsModal) friendsModal.classList.remove('open');
+  });
+  friendsAddBtn.addEventListener('click', async () => {
+    const username = friendsAddInput.value.trim();
+    if (!username) return;
+    try {
+      await apiFetch('/api/friends/request', {
+        method: 'POST',
+        body: JSON.stringify({ username }),
+      });
+      friendsAddInput.value = '';
+      showToast(`Friend request sent to ${username}!`);
+      await refreshFriendsList();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not add friend');
+    }
+  });
+
+  // Protect text inputs from Phaser hotkeys
+  const allTextInputs: HTMLElement[] = [
+    habboTitleInput,
+    habboPanelInput,
+    looksSearch,
+    looksImportInput,
+    authUsername,
+    authPassword,
+    profileMottoInput,
+    friendsAddInput,
+    playerCardMottoInput,
+    document.getElementById('nav-search') as HTMLInputElement,
+    document.getElementById('nav-create-name') as HTMLInputElement,
+    document.getElementById('nav-create-desc') as HTMLInputElement,
+    document.getElementById('nav-set-name') as HTMLInputElement,
+    document.getElementById('nav-set-desc') as HTMLInputElement,
+    document.getElementById('nav-rights-input') as HTMLInputElement,
+    document.getElementById('furni-search') as HTMLInputElement,
+  ];
+  for (const inp of allTextInputs) {
+    inp.addEventListener('focus', () => loftScene.setInputFocused(true));
+    inp.addEventListener('blur', () => loftScene.setInputFocused(false));
+    inp.addEventListener('keydown', (e) => e.stopPropagation());
+  }
+
+  habboTitleInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      audio.unlockAndStart();
+      audio.playClick();
+      void applyHabboUsername(habboTitleInput.value);
+    }
+  });
+
+  habboPanelInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      audio.unlockAndStart();
+      audio.playClick();
+      void applyHabboUsername(habboPanelInput.value);
+    } else if (e.key === 'Escape') {
+      habboPanelInput.blur();
+    }
+  });
+
+  // Chat input typing indicator, shortcuts & submission
+  let shiftHeldOnSubmit = false;
   chatInput.addEventListener('focus', () => {
     loftScene.setInputFocused(true);
     if (chatInput.value.trim().length > 0) {
@@ -391,7 +1671,9 @@ async function bootstrap(): Promise<void> {
 
   chatInput.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'Escape') {
+    if (e.key === 'Enter') {
+      shiftHeldOnSubmit = e.shiftKey;
+    } else if (e.key === 'Escape') {
       chatInput.blur();
     }
   });
@@ -399,22 +1681,79 @@ async function bootstrap(): Promise<void> {
   chatForm.addEventListener('submit', (e) => {
     e.preventDefault();
     audio.unlockAndStart();
-    const msg = chatInput.value.trim();
-    if (msg) {
-      loftScene.sendChat(msg);
-      chatInput.value = '';
-    }
+    const raw = chatInput.value.trim();
+    chatInput.value = '';
     loftScene.setTyping(false);
+
+    if (raw) {
+      const lower = raw.toLowerCase();
+      if (lower === ':wave' || lower === 'o/') {
+        loftScene.setLocalAction('wav');
+        updateEmoteButtonsUI();
+      } else if (lower === ':sit') {
+        loftScene.setLocalAction('sit');
+        updateEmoteButtonsUI();
+      } else if (lower === ':lay') {
+        loftScene.setLocalAction('lay');
+        updateEmoteButtonsUI();
+      } else if (lower === ':dance' || lower === ':dance 1') {
+        loftScene.setLocalAction('dance');
+        updateEmoteButtonsUI();
+      } else if (lower === ':dance 2' || lower === ':pogo') {
+        loftScene.setLocalAction('dance2');
+        updateEmoteButtonsUI();
+      } else if (lower === ':dance 3' || lower === ':duck') {
+        loftScene.setLocalAction('dance3');
+        updateEmoteButtonsUI();
+      } else if (lower === ':dance 4' || lower === ':rollie') {
+        loftScene.setLocalAction('dance4');
+        updateEmoteButtonsUI();
+      } else if (lower === ':stand') {
+        loftScene.setLocalAction('');
+        updateEmoteButtonsUI();
+      } else if (lower.startsWith('/shout ') || lower.startsWith(':shout ')) {
+        const msg = raw.slice(7).trim();
+        if (msg) loftScene.sendChat(msg, 'shout');
+      } else if (whisperTarget) {
+        loftScene.sendChat(raw, 'whisper', whisperTarget);
+      } else {
+        const mode: ChatMode = shiftHeldOnSubmit || chatMode === 'shout' ? 'shout' : 'say';
+        loftScene.sendChat(raw, mode);
+      }
+    }
+    shiftHeldOnSubmit = false;
     chatInput.blur();
   });
 
-  // Press Enter anywhere during gameplay to start typing or enter loft from title
+  // Global hotkeys
   window.addEventListener('keydown', (e) => {
-    if (nameModal.classList.contains('open')) {
+    if (wardrobe.isOpen()) {
       if (e.key === 'Escape') {
-        nameModal.classList.remove('open');
+        e.preventDefault();
+        wardrobe.close();
+        looksBtn.classList.toggle('active', loftScene.getHabboFigure().length > 0);
+      }
+      return;
+    }
+
+    const openModal = [accountModal, nameModal].find((m) => m.classList.contains('open'));
+    if (openModal) {
+      if (e.key === 'Escape') {
+        openModal.classList.remove('open');
         loftScene.setInputFocused(false);
       }
+      return;
+    }
+    if (navigatorCtrl.isOpen()) {
+      if (e.key === 'Escape') navigatorCtrl.close();
+      return;
+    }
+    if (furniCatalog.isOpen()) {
+      if (e.key === 'Escape') furniCatalog.close();
+      return;
+    }
+    if (friendsModal.classList.contains('open')) {
+      if (e.key === 'Escape') friendsModal.classList.remove('open');
       return;
     }
 
@@ -430,6 +1769,25 @@ async function bootstrap(): Promise<void> {
       if (e.key === 'Enter') {
         e.preventDefault();
         chatInput.focus();
+      } else if ((e.key === 'r' || e.key === 'R') && loftScene.isPlacingFurni()) {
+        e.preventDefault();
+        loftScene.rotateFurniPlacement();
+      } else if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        void navigatorCtrl.open('active');
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        void furniCatalog.open('catalog');
+      } else if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        audio.unlockAndStart();
+        audio.playClick();
+        setHistoryPanelOpen(!historyPanel.classList.contains('open'));
+      } else if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        audio.unlockAndStart();
+        audio.playClick();
+        void openWardrobe();
       } else if (e.key === 'c' || e.key === 'C') {
         e.preventDefault();
         audio.unlockAndStart();
@@ -442,7 +1800,13 @@ async function bootstrap(): Promise<void> {
         loftScene.setBuildMode(!loftScene.getBuildMode());
         updateBuildUI();
       } else if (e.key === 'Escape') {
-        if (customizePanel.classList.contains('open')) {
+        if (loftScene.isPlacingFurni()) {
+          e.preventDefault();
+          loftScene.cancelFurniPlacement();
+        } else if (historyPanel.classList.contains('open')) {
+          e.preventDefault();
+          setHistoryPanelOpen(false);
+        } else if (customizePanel.classList.contains('open')) {
           e.preventDefault();
           setStylePanelOpen(false);
         } else if (loftScene.getBuildMode()) {
@@ -454,19 +1818,24 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  // Nickname modal
+  // Nickname / Account shortcut modal
   const closeNameModal = (save: boolean) => {
-    if (save) {
-      const nextName = nicknameInput.value.trim().slice(0, 16) || 'You';
+    if (save && !currentUser) {
+      const nextName = nicknameInput.value.trim().slice(0, 20) || 'You';
       loftScene.setNickname(nextName);
       nameBtn.textContent = nextName;
       saveSetting('nickname', nextName);
+      broadcastProfile();
     }
     nameModal.classList.remove('open');
     loftScene.setInputFocused(false);
   };
 
   nameBtn.addEventListener('click', () => {
+    if (currentUser) {
+      openAccountModal();
+      return;
+    }
     nicknameInput.value = loftScene.getNickname();
     nameModal.classList.add('open');
     loftScene.setInputFocused(true);
@@ -484,39 +1853,7 @@ async function bootstrap(): Promise<void> {
     if (e.target === nameModal) closeNameModal(false);
   });
 
-  // Hydrate saved nickname, mute state, avatar colors & habbo username asynchronously without blocking boot
-  void Promise.all([
-    loadSetting('nickname', 'You'),
-    loadSetting('muted', '0'),
-    loadSetting('avatar_colors', ''),
-    loadSetting('habbo_username', ''),
-  ]).then(([savedName, savedMuted, savedColorsRaw, savedHabbo]) => {
-    if (savedName) {
-      loftScene.setNickname(savedName);
-      nameBtn.textContent = loftScene.getNickname();
-      nicknameInput.value = loftScene.getNickname();
-    }
-    if (savedMuted === '1') {
-      audio.setMuted(true);
-      updateMuteUI();
-    }
-    if (savedColorsRaw) {
-      try {
-        const parsed = JSON.parse(savedColorsRaw) as Partial<AvatarColors>;
-        loftScene.setAvatarColors(normalizeAvatarColors(parsed));
-        syncStylePanelUI();
-      } catch {
-        // Ignore malformed saved JSON
-      }
-    }
-    if (savedHabbo) {
-      habboTitleInput.value = savedHabbo;
-      habboPanelInput.value = savedHabbo;
-      void applyHabboUsername(savedHabbo);
-    }
-  });
-
-  // Typed window.game handle for deterministic verification & playtesting
+  // Typed window.game handle
   const handle: GameHandle = {
     get state() {
       return loftScene.getStateSnapshot();
@@ -566,14 +1903,19 @@ async function bootstrap(): Promise<void> {
       const updated = loftScene.setAvatarColors(colors);
       persistColors(updated);
       syncStylePanelUI();
+      broadcastProfile();
     },
     resetAvatarColors() {
       const updated = loftScene.resetAvatarColors();
       persistColors(updated);
       syncStylePanelUI();
+      broadcastProfile();
     },
     setHabboUsername(username: string) {
       return applyHabboUsername(username);
+    },
+    setHabboFigure(figure: string) {
+      return applyHabboFigure(figure);
     },
     clearHabboUsername() {
       void applyHabboUsername('');

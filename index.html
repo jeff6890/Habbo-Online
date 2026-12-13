@@ -98,6 +98,24 @@
       flex-shrink: 0;
     }
 
+    .hud-title-dot.offline {
+      background: #8a5656;
+      border-color: #d89b9b;
+    }
+
+    .online-badge {
+      font-size: 10px;
+      color: #a8e6b4;
+      border-left: 1px solid #484b54;
+      padding-left: 8px;
+      margin-left: 2px;
+      white-space: nowrap;
+    }
+
+    .online-badge.offline {
+      color: #d89b9b;
+    }
+
     .hud-actions {
       display: flex;
       gap: 8px;
@@ -160,13 +178,124 @@
       display: inline-block;
     }
 
-    /* Avatar Style customization panel */
-    #customize-wrap {
+    /* Side panels row (Chat History left, Avatar Style right) */
+    #panels-wrap {
       display: flex;
-      justify-content: flex-end;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
       width: 100%;
       pointer-events: none;
       margin-top: 8px;
+    }
+
+    #history-panel {
+      pointer-events: auto;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      width: min(300px, calc(100vw - 24px));
+      height: min(290px, calc(100dvh - 140px));
+      background: rgba(24, 25, 29, 0.94);
+      border: 2px solid #92959f;
+      box-shadow: 0 4px 0 #000000, inset 0 1px 0 #4f525c;
+      padding: 10px 11px;
+      color: #eceef2;
+    }
+
+    #history-panel.open {
+      display: flex;
+    }
+
+    .history-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    #history-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding-right: 4px;
+      scrollbar-width: thin;
+      scrollbar-color: #71737b #17181c;
+    }
+
+    #history-list::-webkit-scrollbar {
+      width: 8px;
+    }
+
+    #history-list::-webkit-scrollbar-track {
+      background: #17181c;
+      border: 1px solid #3c3f48;
+    }
+
+    #history-list::-webkit-scrollbar-thumb {
+      background: #71737b;
+      border: 1px solid #17181c;
+    }
+
+    #history-list::-webkit-scrollbar-thumb:hover {
+      background: #92959f;
+    }
+
+    .history-empty {
+      font-size: 10px;
+      color: #8f939e;
+      line-height: 1.4;
+      padding: 6px 2px;
+    }
+
+    .case-text {
+      font-family: 'Verdana', 'Tahoma', sans-serif;
+    }
+
+    .pixel-btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .history-item {
+      background: rgba(18, 19, 23, 0.72);
+      border: 1px solid #383b44;
+      padding: 5px 7px;
+      font-family: 'Verdana', 'Tahoma', sans-serif;
+      font-size: 11px;
+      line-height: 1.4;
+      word-break: break-word;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .history-item.shout {
+      background: rgba(58, 52, 28, 0.78);
+      border-color: #9e8e4c;
+    }
+
+    .history-item.whisper {
+      background: rgba(34, 42, 58, 0.78);
+      border-color: #5b729c;
+      font-style: italic;
+    }
+
+    .history-time {
+      color: #7d818d;
+      font-size: 9px;
+      margin-right: 5px;
+    }
+
+    .history-sender {
+      color: #f0d992;
+      font-weight: 700;
+      margin-right: 4px;
+    }
+
+    .history-text {
+      color: #eceef2;
     }
 
     #customize-panel {
@@ -177,6 +306,7 @@
       width: min(278px, calc(100vw - 24px));
       max-height: calc(100dvh - 132px);
       overflow-y: auto;
+      margin-left: auto;
       background: rgba(24, 25, 29, 0.94);
       border: 2px solid #92959f;
       box-shadow: 0 4px 0 #000000, inset 0 1px 0 #4f525c;
@@ -266,8 +396,8 @@
       background: #17181c;
       border: 2px solid #71737b;
       color: #f0f1f4;
-      font-family: 'Silkscreen', monospace;
-      font-size: 10px;
+      font-family: 'Verdana', 'Tahoma', sans-serif;
+      font-size: 11px;
       padding: 5px 7px;
       outline: none;
       user-select: text;
@@ -284,7 +414,7 @@
       background: #ececec;
       border: 2px solid #4d4d4d;
       color: #161618;
-      font-family: 'Silkscreen', monospace;
+      font-family: 'Verdana', 'Tahoma', sans-serif;
       font-size: 11px;
       padding: 6px 8px;
       outline: none;
@@ -411,13 +541,114 @@
       color: #8f939e;
     }
 
-    /* Bottom Chat Bar */
+    /* Bottom Chat Bar & Emote/Action Controls */
     #chat-dock {
       width: 100%;
       display: flex;
-      justify-content: center;
-      align-items: flex-end;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
       pointer-events: none;
+    }
+
+    #bottom-bars-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+      max-width: min(760px, 100%);
+    }
+
+    .action-strip {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+      background: rgba(24, 25, 29, 0.92);
+      border: 2px solid #71737b;
+      box-shadow: 0 2px 0 #000000;
+      padding: 4px 6px;
+    }
+
+    .mini-btn {
+      cursor: pointer;
+      background: #2b2d33;
+      border: 1px solid #808491;
+      color: #eceef2;
+      font-family: 'Silkscreen', monospace;
+      font-size: 9px;
+      padding: 3px 6px;
+      line-height: 1.2;
+    }
+
+    .mini-btn:hover {
+      background: #3d4048;
+      border-color: #d6d9e2;
+    }
+
+    .mini-btn.active {
+      background: #5b5c42;
+      border-color: #f0d992;
+      color: #ffffff;
+    }
+
+    .mini-btn.hc {
+      border-color: #c8a23e;
+      color: #f6e095;
+    }
+
+    .mini-btn.hc.active {
+      background: #6c5319;
+      border-color: #ffdf73;
+      color: #ffffff;
+    }
+
+    .mini-btn.danger {
+      background: #5a2a2a;
+      border-color: #c77b7b;
+    }
+
+    .mini-btn.danger:hover {
+      background: #733434;
+    }
+
+    .whisper-chip {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      background: #2b384d;
+      border: 1px solid #84a4d6;
+      color: #e4eeff;
+      font-family: 'Verdana', 'Tahoma', sans-serif;
+      font-size: 10px;
+      padding: 2px 6px;
+    }
+
+    .whisper-chip.visible {
+      display: inline-flex;
+    }
+
+    #furni-bar {
+      display: none;
+    }
+
+    #furni-bar.visible {
+      display: flex;
+    }
+
+    #furni-bar-name {
+      font-family: 'Verdana', 'Tahoma', sans-serif;
+      font-size: 10px;
+      font-weight: 700;
+      color: #f0d992;
+      margin-right: 4px;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     #chat-form {
@@ -425,7 +656,7 @@
       display: flex;
       align-items: stretch;
       gap: 6px;
-      width: min(560px, 100%);
+      width: min(600px, 100%);
       background: #1a1b1f;
       border: 2px solid #92959f;
       box-shadow: 0 3px 0 #000000, inset 0 1px 0 #4d4f57;
@@ -437,7 +668,8 @@
       background: #2f3239;
       border: 2px solid #71737b;
       color: #f0d992;
-      font-family: 'Silkscreen', monospace;
+      font-family: 'Verdana', 'Tahoma', sans-serif;
+      font-weight: 700;
       font-size: 11px;
       padding: 6px 9px;
       white-space: nowrap;
@@ -455,7 +687,7 @@
       background: #e9eaee;
       border: 2px solid #4d4d4d;
       color: #161618;
-      font-family: 'Silkscreen', monospace;
+      font-family: 'Verdana', 'Tahoma', sans-serif;
       font-size: 12px;
       padding: 6px 10px;
       outline: none;
@@ -538,7 +770,7 @@
       background: #ececec;
       border: 2px solid #4d4d4d;
       color: #161618;
-      font-family: 'Silkscreen', monospace;
+      font-family: 'Verdana', 'Tahoma', sans-serif;
       font-size: 12px;
       padding: 6px 8px;
       outline: none;
@@ -654,6 +886,828 @@
         height: 20px;
       }
     }
+
+    /* Habbo Change Looks Wardrobe Modal */
+    #looks-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 35;
+      background: rgba(8, 9, 12, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      pointer-events: auto;
+    }
+
+    #looks-modal.open {
+      display: flex;
+    }
+
+    .looks-dialog {
+      width: min(860px, 100%);
+      height: min(610px, calc(100dvh - 28px));
+      background: rgba(24, 25, 29, 0.98);
+      border: 2px solid #92959f;
+      box-shadow: 0 6px 0 #000000, inset 0 1px 0 #4f525c;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      color: #eceef2;
+    }
+
+    .looks-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      background: #1f2127;
+      border-bottom: 2px solid #484b54;
+      gap: 10px;
+    }
+
+    .looks-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #f0d992;
+      letter-spacing: 0.4px;
+    }
+
+    .looks-subtitle {
+      font-size: 9px;
+      color: #9ba0ad;
+      margin-left: 8px;
+    }
+
+    .looks-layout {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 235px 1fr;
+    }
+
+    .looks-left {
+      border-right: 2px solid #3c3f48;
+      background: #1a1c21;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+    }
+
+    .looks-stage {
+      background:
+        radial-gradient(circle at 50% 72%, rgba(153, 152, 108, 0.22) 0%, rgba(24, 25, 29, 0.2) 60%),
+        linear-gradient(to bottom, #262932 0%, #1d1f26 70%, #2c2d27 100%);
+      border: 2px solid #4d505b;
+      height: 162px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #looks-preview-img {
+      width: 64px;
+      height: 110px;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      transform: scale(1.2);
+      pointer-events: none;
+    }
+
+    .looks-rotate-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .looks-rotate-row .pixel-btn {
+      flex: 1;
+      padding: 4px 6px;
+      font-size: 10px;
+    }
+
+    .looks-figure-readout {
+      background: #131418;
+      border: 1px solid #3c3f48;
+      padding: 5px 6px;
+      font-size: 8px;
+      line-height: 1.35;
+      color: #9aa0ae;
+      word-break: break-all;
+      max-height: 44px;
+      overflow-y: auto;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .looks-import-box {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      border-top: 1px solid #383b44;
+      padding-top: 8px;
+    }
+
+    .looks-section-label {
+      font-size: 9px;
+      color: #cfd2da;
+    }
+
+    .looks-import-status {
+      font-size: 9px;
+      min-height: 12px;
+      color: #9aa0ae;
+    }
+
+    .looks-import-status.ok {
+      color: #9be8a8;
+    }
+
+    .looks-import-status.err {
+      color: #f29494;
+    }
+
+    .looks-left-actions {
+      margin-top: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 6px;
+      border-top: 1px solid #383b44;
+    }
+
+    .looks-apply-btn {
+      background: #99986c;
+      border-color: #d5d4a0;
+      color: #141410;
+      font-weight: 700;
+      box-shadow: 0 2px 0 #000000, inset 0 1px 0 #e6e5ba;
+    }
+
+    .looks-apply-btn:hover {
+      background: #acab7a;
+      border-color: #ffffff;
+    }
+
+    .looks-right {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      padding: 10px;
+      gap: 8px;
+    }
+
+    .looks-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .looks-tab {
+      cursor: pointer;
+      background: #282a31;
+      border: 1px solid #5c606d;
+      color: #cfd2da;
+      font-family: 'Silkscreen', monospace;
+      font-size: 9px;
+      padding: 4px 7px;
+    }
+
+    .looks-tab:hover {
+      background: #373a44;
+      border-color: #b7bac7;
+      color: #ffffff;
+    }
+
+    .looks-tab.active {
+      background: #5b5c42;
+      border-color: #e2e0a8;
+      color: #ffffff;
+    }
+
+    .looks-filters {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .looks-select {
+      background: #17181c;
+      border: 2px solid #636672;
+      color: #eceef2;
+      font-family: 'Silkscreen', monospace;
+      font-size: 9px;
+      padding: 4px 6px;
+      outline: none;
+    }
+
+    .looks-search {
+      flex: 1;
+      min-width: 110px;
+      background: #17181c;
+      border: 2px solid #636672;
+      color: #eceef2;
+      font-family: 'Silkscreen', monospace;
+      font-size: 9px;
+      padding: 4px 7px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .looks-search:focus {
+      border-color: #f0d992;
+    }
+
+    .looks-grid {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      background: #141519;
+      border: 2px solid #3c3f48;
+      padding: 8px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
+      grid-auto-rows: 72px;
+      gap: 6px;
+      align-content: start;
+      scrollbar-width: thin;
+      scrollbar-color: #71737b #141519;
+    }
+
+    .looks-loading {
+      grid-column: 1 / -1;
+      font-size: 10px;
+      color: #9aa0ae;
+      padding: 16px 8px;
+      text-align: center;
+    }
+
+    .looks-item {
+      position: relative;
+      cursor: pointer;
+      background: #23252c;
+      border: 2px solid #484b55;
+      padding: 2px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .looks-item:hover {
+      background: #2e313a;
+      border-color: #a9adb8;
+    }
+
+    .looks-item.selected {
+      background: #3d3e2f;
+      border-color: #f0d992;
+      box-shadow: inset 0 0 0 1px #f0d992;
+    }
+
+    .looks-item-none {
+      font-family: 'Silkscreen', monospace;
+      font-size: 9px;
+      color: #cfd2da;
+    }
+
+    .looks-item-thumb {
+      width: 56px;
+      height: 52px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .looks-item-thumb img {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 64px;
+      height: 110px;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      pointer-events: none;
+    }
+
+    .looks-item-thumb.crop-head img {
+      top: -6px;
+    }
+
+    .looks-item-thumb.crop-torso img {
+      top: -35px;
+    }
+
+    .looks-item-thumb.crop-legs img {
+      top: -54px;
+    }
+
+    .looks-item-thumb.crop-shoes img {
+      top: -66px;
+    }
+
+    .looks-item-thumb.crop-body img {
+      position: static;
+      transform: none;
+      width: auto;
+      height: 50px;
+      object-fit: contain;
+    }
+
+    .looks-hc-badge {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      background: #d4a63a;
+      color: #16140c;
+      font-family: 'Silkscreen', monospace;
+      font-size: 7px;
+      font-weight: 700;
+      padding: 1px 3px;
+      line-height: 1;
+    }
+
+    .looks-item-id {
+      position: absolute;
+      bottom: 2px;
+      right: 3px;
+      font-family: 'Silkscreen', monospace;
+      font-size: 7px;
+      color: #9ba0ad;
+      background: rgba(15, 16, 20, 0.72);
+      padding: 0 2px;
+      line-height: 1.2;
+    }
+
+    .looks-colors-wrap {
+      border-top: 2px solid #3c3f48;
+      padding-top: 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .looks-color-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 9px;
+      color: #cfd2da;
+    }
+
+    .looks-color-channels {
+      display: flex;
+      gap: 4px;
+    }
+
+    .looks-palette {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px;
+      max-height: 82px;
+      overflow-y: auto;
+      padding: 2px;
+      background: #141519;
+      border: 1px solid #383b44;
+    }
+
+    .looks-swatch {
+      width: 17px;
+      height: 17px;
+      border: 1px solid #2b2d34;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+    }
+
+    .looks-swatch:hover {
+      border-color: #ffffff;
+      transform: scale(1.08);
+    }
+
+    .looks-swatch.selected {
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 0 1px #000000;
+    }
+
+    .looks-color-none {
+      font-size: 9px;
+      color: #8f939e;
+      padding: 4px;
+    }
+
+    @media (max-width: 680px) {
+      .looks-dialog {
+        height: min(92dvh, 720px);
+      }
+      .looks-layout {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+      }
+      .looks-left {
+        border-right: none;
+        border-bottom: 2px solid #3c3f48;
+        max-height: 220px;
+      }
+      .looks-stage {
+        height: 116px;
+      }
+    }
+
+    /* Player Infostand Card (Bottom Right) */
+    #player-card {
+      position: fixed;
+      right: 16px;
+      bottom: 92px;
+      z-index: 18;
+      width: 274px;
+      background: rgba(24, 25, 29, 0.96);
+      border: 2px solid #92959f;
+      box-shadow: 0 4px 0 #000000, inset 0 1px 0 #4f525c;
+      padding: 10px;
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      pointer-events: auto;
+      color: #eceef2;
+    }
+
+    #player-card.open {
+      display: flex;
+    }
+
+    .player-card-top {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      border-bottom: 1px solid #3c3f48;
+      padding-bottom: 7px;
+    }
+
+    .player-card-portrait {
+      width: 72px;
+      height: 114px;
+      background:
+        radial-gradient(circle at 50% 82%, rgba(153, 152, 108, 0.25) 0%, rgba(23, 24, 28, 0.95) 68%);
+      border: 1px solid #525561;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .player-card-portrait img {
+      width: 64px;
+      height: 110px;
+      object-fit: contain;
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    .player-card-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .player-card-name {
+      font-family: 'Verdana', 'Tahoma', sans-serif;
+      font-size: 12px;
+      font-weight: 700;
+      color: #f0d992;
+      word-break: break-word;
+    }
+
+    .player-card-role {
+      font-size: 9px;
+      color: #9be8a8;
+    }
+
+    .player-card-motto {
+      font-family: 'Verdana', 'Tahoma', sans-serif;
+      font-size: 10px;
+      color: #cfd2da;
+      background: #15161a;
+      border: 1px solid #383b44;
+      padding: 4px 6px;
+      word-break: break-word;
+    }
+
+    .player-card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    /* Toast Notification */
+    #loft-toast {
+      position: fixed;
+      top: 58px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 60;
+      background: rgba(24, 25, 29, 0.96);
+      border: 2px solid #f0d992;
+      box-shadow: 0 3px 0 #000000;
+      color: #ffffff;
+      font-family: 'Verdana', 'Tahoma', sans-serif;
+      font-size: 11px;
+      padding: 7px 14px;
+      display: none;
+      pointer-events: none;
+      text-align: center;
+      max-width: min(420px, calc(100vw - 32px));
+    }
+
+    #loft-toast.visible {
+      display: block;
+    }
+
+    /* Account, Navigator, Furni & Friends Modals */
+    .retro-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(8, 9, 12, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      pointer-events: auto;
+    }
+
+    .retro-modal.open {
+      display: flex;
+    }
+
+    .retro-dialog {
+      width: min(760px, 100%);
+      max-height: min(600px, calc(100dvh - 28px));
+      background: rgba(24, 25, 29, 0.98);
+      border: 2px solid #92959f;
+      box-shadow: 0 6px 0 #000000, inset 0 1px 0 #4f525c;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      color: #eceef2;
+    }
+
+    .retro-dialog.narrow {
+      width: min(410px, 100%);
+    }
+
+    .retro-dialog-body {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+      min-height: 0;
+      flex: 1;
+    }
+
+    .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .form-label {
+      font-size: 9px;
+      color: #cfd2da;
+    }
+
+    .form-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    /* Navigator list */
+    .nav-rooms-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-y: auto;
+      max-height: 360px;
+      padding-right: 4px;
+    }
+
+    .nav-room-card {
+      background: #17181d;
+      border: 2px solid #3f424d;
+      padding: 8px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .nav-room-card.current {
+      border-color: #99986c;
+      background: #20221c;
+    }
+
+    .nav-room-info {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .nav-room-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #f0d992;
+      word-break: break-word;
+    }
+
+    .nav-room-meta {
+      font-size: 10px;
+      color: #a9adb8;
+      word-break: break-word;
+    }
+
+    .nav-room-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .nav-room-pop {
+      font-size: 10px;
+      padding: 3px 6px;
+      background: #25272f;
+      border: 1px solid #525561;
+      color: #cfd2da;
+    }
+
+    .nav-room-pop.active {
+      background: #2c4a33;
+      border-color: #7be08a;
+      color: #dcfce2;
+    }
+
+    .rights-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 130px;
+      overflow-y: auto;
+      background: #141519;
+      border: 1px solid #3c3f48;
+      padding: 6px;
+    }
+
+    .rights-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      padding: 3px 4px;
+      background: #1e2027;
+    }
+
+    /* Furni Grid */
+    .furni-grid {
+      flex: 1;
+      min-height: 220px;
+      max-height: 360px;
+      overflow-y: auto;
+      background: #141519;
+      border: 2px solid #3c3f48;
+      padding: 8px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+      gap: 8px;
+      align-content: start;
+    }
+
+    .furni-card {
+      background: #21232a;
+      border: 2px solid #454853;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      align-items: center;
+      text-align: center;
+    }
+
+    .furni-card:hover {
+      border-color: #92959f;
+      background: #282a33;
+    }
+
+    .furni-card-thumb {
+      position: relative;
+      width: 56px;
+      height: 52px;
+      background: #17181d;
+      border: 1px solid #383b44;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .furni-card-thumb img {
+      max-width: 48px;
+      max-height: 48px;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    .furni-card-name {
+      font-size: 10px;
+      font-weight: 700;
+      color: #eceef2;
+      width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .furni-card-meta {
+      font-size: 8px;
+      color: #9ba0ad;
+    }
+
+    .furni-card-actions {
+      display: flex;
+      gap: 4px;
+      width: 100%;
+      margin-top: auto;
+    }
+
+    .furni-mini-btn {
+      flex: 1;
+      padding: 4px 4px;
+      font-size: 9px;
+    }
+
+    .furni-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 9px;
+      color: #9ba0ad;
+      padding-top: 4px;
+    }
+
+    /* Friends list */
+    .friends-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+
+    .friend-card {
+      background: #17181d;
+      border: 1px solid #3f424d;
+      padding: 7px 9px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .friend-info {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .friend-name {
+      font-size: 11px;
+      font-weight: 700;
+      color: #f0d992;
+    }
+
+    .friend-sub {
+      font-size: 10px;
+      color: #a9adb8;
+    }
   </style>
   <script src="https://www.gstatic.com/pillowfort/storage/v1.js" crossorigin="anonymous" defer></script>
 </head>
@@ -664,10 +1718,17 @@
     <div>
       <div id="top-hud" class="hidden-hud">
         <div class="hud-pill" id="room-badge">
-          <span class="hud-title-dot"></span>
-          <span>Quiet Corner Loft</span>
+          <span class="hud-title-dot" id="conn-dot"></span>
+          <span id="room-title-text" class="case-text">Quiet Corner Loft</span>
+          <span class="online-badge" id="online-badge">1 online</span>
         </div>
         <div class="hud-actions">
+          <button type="button" class="pixel-btn case-text" id="account-btn" title="Sign in or manage your account">Account</button>
+          <button type="button" class="pixel-btn" id="rooms-btn" title="Room Navigator &amp; Settings (N)">Rooms</button>
+          <button type="button" class="pixel-btn" id="furni-btn" title="Habbo Furni Catalog &amp; Bag (F)">Furni</button>
+          <button type="button" class="pixel-btn" id="friends-btn" title="Friends &amp; Requests">Friends</button>
+          <button type="button" class="pixel-btn" id="history-btn" title="Toggle chat history (H)">History</button>
+          <button type="button" class="pixel-btn" id="looks-btn" title="Change Habbo clothes &amp; looks (L)">Looks</button>
           <button type="button" class="pixel-btn" id="habbo-btn" title="Load Habbo avatar by username">Habbo</button>
           <button type="button" class="pixel-btn" id="style-btn" title="Customize avatar colors (C)">Style</button>
           <button type="button" class="pixel-btn" id="expand-btn" title="Toggle Expand Room mode (B)">Expand: Off</button>
@@ -678,7 +1739,19 @@
       <div style="display:flex;justify-content:center;pointer-events:none;">
         <div id="build-hint">Expand Mode: Click/drag adjacent space to add • Right-click or Shift+click tile to remove</div>
       </div>
-      <div id="customize-wrap">
+      <div id="panels-wrap">
+        <div id="history-panel" role="dialog" aria-label="Chat History">
+          <div class="customize-header">
+            <span class="customize-title">Chat History</span>
+            <div class="history-header-actions">
+              <button type="button" class="customize-close" id="history-clear" title="Clear chat history">Clear</button>
+              <button type="button" class="customize-close" id="history-close" aria-label="Close chat history">X</button>
+            </div>
+          </div>
+          <div id="history-list">
+            <div class="history-empty" id="history-empty">No messages yet. Type below to chat!</div>
+          </div>
+        </div>
         <div id="customize-panel" role="dialog" aria-label="Avatar Style Customization">
           <div class="customize-header">
             <span class="customize-title">Avatar Style</span>
@@ -705,18 +1778,71 @@
     </div>
 
     <div id="chat-dock" class="hidden-hud">
+      <div id="bottom-bars-row">
+        <div class="action-strip" id="emote-bar">
+          <button type="button" class="mini-btn active" id="chat-mode-btn" title="Toggle Say or Shout (or Shift+Enter)">Say</button>
+          <span class="whisper-chip" id="whisper-chip">
+            <span id="whisper-target-label">To: ...</span>
+            <button type="button" class="customize-close" id="whisper-clear-btn" title="Cancel whisper">x</button>
+          </span>
+          <button type="button" class="mini-btn" id="action-wave-btn" title="Wave (:wave)">Wave</button>
+          <button type="button" class="mini-btn" id="action-sit-btn" title="Sit (:sit)">Sit</button>
+          <button type="button" class="mini-btn" id="action-dance-btn" title="Habbo Dance (:dance)">Dance</button>
+          <button type="button" class="mini-btn hc" id="action-dance2-btn" title="HC Dance: Pogo Mogo (:pogo)">Pogo</button>
+          <button type="button" class="mini-btn hc" id="action-dance3-btn" title="HC Dance: Duck Funk (:duck)">Duck</button>
+          <button type="button" class="mini-btn hc" id="action-dance4-btn" title="HC Dance: The Rollie (:rollie)">Rollie</button>
+          <button type="button" class="mini-btn" id="action-stand-btn" title="Stand up">Stand</button>
+        </div>
+        <div class="action-strip" id="furni-bar">
+          <span id="furni-bar-name">Furni</span>
+          <button type="button" class="mini-btn" id="furni-move-btn">Move</button>
+          <button type="button" class="mini-btn" id="furni-rotate-btn">Rotate</button>
+          <button type="button" class="mini-btn" id="furni-use-btn">Use</button>
+          <button type="button" class="mini-btn danger" id="furni-pickup-btn">Pick Up</button>
+          <button type="button" class="customize-close" id="furni-bar-close">X</button>
+        </div>
+      </div>
       <form id="chat-form" autocomplete="off">
-        <button type="button" id="name-btn" title="Change display name">You</button>
+        <button type="button" id="name-btn" title="Change display name or view account">You</button>
         <input id="chat-input" type="text" maxlength="90" placeholder="Click a tile to walk, or type to chat..." aria-label="Chat message">
         <button type="submit" id="chat-send">Send</button>
       </form>
     </div>
   </div>
 
+  <div id="loft-toast" role="status"></div>
+
+  <div id="player-card" role="dialog" aria-label="Player Infostand">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span class="customize-title">Habbo Card</span>
+      <button type="button" class="customize-close" id="player-card-close">X</button>
+    </div>
+    <div class="player-card-top">
+      <div class="player-card-portrait"><img id="player-card-img" alt="Avatar"></div>
+      <div class="player-card-meta">
+        <div class="player-card-name" id="player-card-name">Player</div>
+        <div class="player-card-role" id="player-card-role"></div>
+        <div style="font-size:9px;color:#cfd2da;" id="player-card-respects">Respects: 0</div>
+      </div>
+    </div>
+    <div class="player-card-motto" id="player-card-motto"></div>
+    <div class="habbo-row" id="player-card-motto-edit-row" style="display:none;">
+      <input id="player-card-motto-input" class="habbo-input" type="text" maxlength="60" placeholder="Set your motto...">
+      <button type="button" class="mini-btn" id="player-card-motto-save">Save</button>
+    </div>
+    <div class="player-card-actions" id="player-card-actions">
+      <button type="button" class="mini-btn" id="card-respect-btn">Respect</button>
+      <button type="button" class="mini-btn" id="card-whisper-btn">Whisper</button>
+      <button type="button" class="mini-btn" id="card-friend-btn">Add Friend</button>
+      <button type="button" class="mini-btn" id="card-rights-btn">Give Rights</button>
+      <button type="button" class="mini-btn danger" id="card-kick-btn">Kick</button>
+    </div>
+  </div>
+
   <div id="title-overlay">
     <div class="title-card">
       <div class="title-heading">Quiet Corner Loft</div>
-      <div class="title-sub">Hover any floor tile to aim, click to walk with A* pathfinding, and chat with speech bubbles.</div>
+      <div class="title-sub">Create an account, furnish your own rooms with the latest Habbo furni, grant room rights, and hang out live.</div>
       <div class="habbo-title-box">
         <div class="habbo-row">
           <input id="habbo-title-input" class="habbo-input-light" type="text" maxlength="32" placeholder="Habbo username (optional)" aria-label="Habbo username">
@@ -724,7 +1850,10 @@
         </div>
         <div class="habbo-title-status" id="habbo-title-status"></div>
       </div>
-      <button type="button" id="start-btn">Enter Loft</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+        <button type="button" id="start-btn">Enter Loft</button>
+        <button type="button" class="pixel-btn" id="title-account-btn" style="padding:10px 14px;font-size:12px;">Sign In / Register</button>
+      </div>
     </div>
   </div>
 
@@ -734,6 +1863,289 @@
       <div class="modal-row">
         <input id="nickname-input" type="text" maxlength="16" value="You">
         <button type="button" class="pixel-btn" id="name-save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="looks-modal" role="dialog" aria-modal="true" aria-label="Change Habbo Looks">
+    <div class="looks-dialog">
+      <div class="looks-header">
+        <div>
+          <span class="looks-title">Change Looks</span>
+          <span class="looks-subtitle">Full Habbo Wardrobe</span>
+        </div>
+        <button type="button" class="customize-close" id="looks-close" aria-label="Close wardrobe">X</button>
+      </div>
+      <div class="looks-layout">
+        <div class="looks-left">
+          <div class="looks-stage">
+            <img id="looks-preview-img" alt="Avatar preview">
+          </div>
+          <div class="looks-rotate-row">
+            <button type="button" class="pixel-btn" id="looks-rotate-left">&lt; Turn</button>
+            <button type="button" class="pixel-btn" id="looks-rotate-right">Turn &gt;</button>
+          </div>
+          <div class="looks-figure-readout" id="looks-figure-readout"></div>
+          <div class="looks-import-box">
+            <span class="looks-section-label">Import from Habbo User</span>
+            <div class="habbo-row">
+              <input id="looks-import-input" class="habbo-input" type="text" maxlength="32" placeholder="Username...">
+              <button type="button" class="pixel-btn" id="looks-import-btn">Get</button>
+            </div>
+            <div class="looks-import-status" id="looks-import-status"></div>
+          </div>
+          <div class="looks-left-actions">
+            <button type="button" class="pixel-btn" id="looks-randomize">Randomize</button>
+            <button type="button" class="pixel-btn looks-apply-btn" id="looks-apply">Wear Look</button>
+          </div>
+        </div>
+        <div class="looks-right">
+          <div class="looks-tabs" id="looks-tabs"></div>
+          <div class="looks-filters">
+            <select id="looks-gender" class="looks-select" aria-label="Filter gender">
+              <option value="ALL">Gender: All</option>
+              <option value="M">Boy</option>
+              <option value="F">Girl</option>
+            </select>
+            <select id="looks-club" class="looks-select" aria-label="Filter club">
+              <option value="ALL">Club: All</option>
+              <option value="FREE">Free</option>
+              <option value="HC">HC Only</option>
+            </select>
+            <input id="looks-search" class="looks-search" type="text" maxlength="24" placeholder="Search item ID...">
+          </div>
+          <div class="looks-grid" id="looks-grid"></div>
+          <div class="looks-colors-wrap">
+            <div class="looks-color-head" id="looks-color-head">
+              <span>Item Color</span>
+              <div class="looks-color-channels">
+                <button type="button" class="looks-tab active" id="looks-color-c1">Color 1</button>
+                <button type="button" class="looks-tab" id="looks-color-c2">Color 2</button>
+              </div>
+            </div>
+            <div class="looks-palette" id="looks-palette"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="account-modal" class="retro-modal" role="dialog" aria-modal="true" aria-label="Account">
+    <div class="retro-dialog narrow">
+      <div class="looks-header">
+        <span class="looks-title">Account</span>
+        <button type="button" class="customize-close" id="account-close">X</button>
+      </div>
+      <div class="retro-dialog-body">
+        <div id="account-auth-view" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="looks-tabs">
+            <button type="button" class="looks-tab active" id="auth-tab-login">Sign In</button>
+            <button type="button" class="looks-tab" id="auth-tab-register">Create Account</button>
+          </div>
+          <form id="account-auth-form" style="display:flex;flex-direction:column;gap:9px;">
+            <div class="form-field">
+              <label class="form-label" for="auth-username">Username (exact case preserved)</label>
+              <input id="auth-username" class="habbo-input" type="text" maxlength="20" placeholder="e.g. CoolBuilder" required>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="auth-password">Password</label>
+              <input id="auth-password" class="habbo-input" type="password" maxlength="72" placeholder="Min 4 characters" required>
+            </div>
+            <div class="habbo-status" id="auth-status"></div>
+            <button type="submit" class="pixel-btn looks-apply-btn" id="auth-submit-btn">Sign In</button>
+          </form>
+        </div>
+        <div id="account-profile-view" style="display:none;flex-direction:column;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div class="case-text" style="font-size:14px;font-weight:700;color:#f0d992;" id="profile-username">User</div>
+              <div style="font-size:10px;color:#a9adb8;" id="profile-stats">Credits: 5000 · Respects: 0</div>
+            </div>
+            <button type="button" class="pixel-btn" id="account-myroom-btn">Go to My Loft</button>
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="profile-motto-input">Motto</label>
+            <div class="habbo-row">
+              <input id="profile-motto-input" class="habbo-input" type="text" maxlength="60" placeholder="Your Habbo motto...">
+              <button type="button" class="pixel-btn" id="profile-motto-save">Save</button>
+            </div>
+          </div>
+          <div class="habbo-status" id="profile-status"></div>
+          <div style="display:flex;justify-content:flex-end;border-top:1px solid #3c3f48;padding-top:8px;">
+            <button type="button" class="pixel-btn" id="account-logout-btn">Sign Out</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="navigator-modal" class="retro-modal" role="dialog" aria-modal="true" aria-label="Room Navigator">
+    <div class="retro-dialog">
+      <div class="looks-header">
+        <div>
+          <span class="looks-title">Room Navigator</span>
+          <span class="looks-subtitle">Visit Rooms, Create Yours &amp; Manage Rights</span>
+        </div>
+        <button type="button" class="customize-close" id="nav-close">X</button>
+      </div>
+      <div class="retro-dialog-body">
+        <div class="looks-tabs">
+          <button type="button" class="looks-tab active" id="nav-tab-active">Active &amp; Public</button>
+          <button type="button" class="looks-tab" id="nav-tab-all">All Rooms</button>
+          <button type="button" class="looks-tab" id="nav-tab-mine">My Rooms</button>
+          <button type="button" class="looks-tab" id="nav-tab-create">+ Create Room</button>
+          <button type="button" class="looks-tab" id="nav-tab-settings" style="display:none;">Room Settings &amp; Rights</button>
+        </div>
+
+        <div id="nav-list-pane" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="habbo-row">
+            <input id="nav-search" class="habbo-input" type="text" maxlength="40" placeholder="Search room name or owner...">
+            <button type="button" class="pixel-btn" id="nav-refresh">Refresh</button>
+          </div>
+          <div class="nav-rooms-list" id="nav-rooms-list"></div>
+        </div>
+
+        <div id="nav-create-pane" style="display:none;flex-direction:column;gap:8px;">
+          <form id="nav-create-form" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="form-field">
+              <label class="form-label" for="nav-create-name">Room Name</label>
+              <input id="nav-create-name" class="habbo-input" type="text" maxlength="36" placeholder="e.g. Rooftop Lounge" required>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="nav-create-desc">Description</label>
+              <input id="nav-create-desc" class="habbo-input" type="text" maxlength="120" placeholder="Hang out, trade furni, vibe...">
+            </div>
+            <div class="form-row-2">
+              <div class="form-field">
+                <label class="form-label" for="nav-create-access">Door Access</label>
+                <select id="nav-create-access" class="looks-select">
+                  <option value="open">Open to Everyone</option>
+                  <option value="locked">Locked (Owner &amp; Rights Only)</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="nav-create-size">Starter Floor Size</label>
+                <select id="nav-create-size" class="looks-select">
+                  <option value="8x12">Cozy (8 x 12)</option>
+                  <option value="10x14">Medium (10 x 14)</option>
+                  <option value="12x16">Grand (12 x 16)</option>
+                </select>
+              </div>
+            </div>
+            <div class="habbo-status" id="nav-create-status"></div>
+            <button type="submit" class="pixel-btn looks-apply-btn">Create &amp; Enter Room</button>
+          </form>
+        </div>
+
+        <div id="nav-settings-pane" style="display:none;flex-direction:column;gap:10px;">
+          <form id="nav-settings-form" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="form-row-2">
+              <div class="form-field">
+                <label class="form-label" for="nav-set-name">Room Name</label>
+                <input id="nav-set-name" class="habbo-input" type="text" maxlength="36" required>
+              </div>
+              <div class="form-field">
+                <label class="form-label" for="nav-set-access">Access</label>
+                <select id="nav-set-access" class="looks-select">
+                  <option value="open">Open</option>
+                  <option value="locked">Locked</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-field">
+              <label class="form-label" for="nav-set-desc">Description</label>
+              <input id="nav-set-desc" class="habbo-input" type="text" maxlength="120">
+            </div>
+            <div class="form-row-2">
+              <div class="form-field">
+                <label class="form-label" for="nav-set-max">Max Visitors</label>
+                <select id="nav-set-max" class="looks-select">
+                  <option value="10">10</option>
+                  <option value="25">25</option>
+                  <option value="50">50</option>
+                </select>
+              </div>
+              <div class="form-row-2">
+                <div class="form-field">
+                  <label class="form-label" for="nav-set-wall">Wall Color</label>
+                  <input id="nav-set-wall" type="color" value="#b2b4bc" style="width:100%;height:28px;background:#17181c;border:1px solid #71737b;">
+                </div>
+                <div class="form-field">
+                  <label class="form-label" for="nav-set-floor">Floor Color</label>
+                  <input id="nav-set-floor" type="color" value="#99986c" style="width:100%;height:28px;background:#17181c;border:1px solid #71737b;">
+                </div>
+              </div>
+            </div>
+            <div class="habbo-status" id="nav-settings-status"></div>
+            <button type="submit" class="pixel-btn looks-apply-btn">Save Room Settings</button>
+          </form>
+
+          <div style="border-top:1px solid #3c3f48;padding-top:8px;display:flex;flex-direction:column;gap:6px;">
+            <span class="looks-section-label">Room Rights (Can Place, Move Furni &amp; Expand Floorplan)</span>
+            <div class="habbo-row">
+              <input id="nav-rights-input" class="habbo-input" type="text" maxlength="20" placeholder="Grant rights by username...">
+              <button type="button" class="pixel-btn" id="nav-rights-grant">Give Rights</button>
+            </div>
+            <div class="rights-list" id="nav-rights-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="furni-modal" class="retro-modal" role="dialog" aria-modal="true" aria-label="Habbo Furni Catalog">
+    <div class="retro-dialog">
+      <div class="looks-header">
+        <div>
+          <span class="looks-title">Habbo Furni Catalog</span>
+          <span class="looks-subtitle">Official Furnidata &amp; My Bag</span>
+        </div>
+        <button type="button" class="customize-close" id="furni-close">X</button>
+      </div>
+      <div class="retro-dialog-body">
+        <div class="looks-tabs">
+          <button type="button" class="looks-tab active" id="furni-tab-catalog">All Habbo Furni</button>
+          <button type="button" class="looks-tab" id="furni-tab-inventory">My Inventory</button>
+        </div>
+        <div class="looks-filters" id="furni-controls">
+          <input id="furni-search" class="looks-search case-text" type="text" maxlength="40" placeholder="Search thrones, sofas, beds, rares...">
+          <select id="furni-category" class="looks-select">
+            <option value="all">Category: All</option>
+            <option value="seats">Seats &amp; Sofas</option>
+            <option value="beds">Beds</option>
+            <option value="tables">Tables</option>
+            <option value="lights">Lights &amp; Lamps</option>
+            <option value="plants">Plants</option>
+            <option value="shelves">Shelves &amp; Dividers</option>
+            <option value="rugs">Rugs</option>
+            <option value="rares">Rares &amp; Thrones</option>
+          </select>
+          <select id="furni-sort" class="looks-select">
+            <option value="newest">Newest First</option>
+            <option value="classic">Classic First</option>
+          </select>
+        </div>
+        <div class="furni-grid" id="furni-grid"></div>
+        <div class="furni-footer">
+          <span id="furni-footer-info">Ready</span>
+          <button type="button" class="pixel-btn" id="furni-load-more" style="display:none;">Load More</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="friends-modal" class="retro-modal" role="dialog" aria-modal="true" aria-label="Friends Console">
+    <div class="retro-dialog narrow">
+      <div class="looks-header">
+        <span class="looks-title">Friends Console</span>
+        <button type="button" class="customize-close" id="friends-close">X</button>
+      </div>
+      <div class="retro-dialog-body">
+        <div class="habbo-row">
+          <input id="friends-add-input" class="habbo-input" type="text" maxlength="20" placeholder="Add friend by username...">
+          <button type="button" class="pixel-btn" id="friends-add-btn">Send</button>
+        </div>
+        <div class="friends-list" id="friends-list"></div>
       </div>
     </div>
   </div>
