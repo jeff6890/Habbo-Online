@@ -1,3 +1,4 @@
+import { toLocalHabboProxyUrl } from './avatarRenderer';
 import type {
   HabboColorEntry,
   HabboFigureDataResponse,
@@ -410,7 +411,9 @@ export class HabboWardrobeController {
 
   private updatePreview(): void {
     const figure = serializeFigureParts(this.parts) || DEFAULT_HABBO_FIGURE;
-    this.opts.previewImg.src = `https://www.habbo.com/habbo-imaging/avatarimage?figure=${encodeURIComponent(figure)}&direction=${this.previewDir}&head_direction=${this.previewDir}&gesture=nrm&size=m`;
+    this.opts.previewImg.src = toLocalHabboProxyUrl(
+      `https://www.habbo.com/habbo-imaging/avatarimage?figure=${encodeURIComponent(figure)}&direction=${this.previewDir}&head_direction=${this.previewDir}&gesture=nrm&size=m`
+    );
     this.opts.figureReadout.textContent = figure;
   }
 
@@ -568,7 +571,9 @@ export class HabboWardrobeController {
       const img = document.createElement('img');
       img.alt = `${meta.label} ${set.id}`;
       img.loading = 'lazy';
-      img.dataset.src = `https://www.habbo.com/habbo-imaging/avatarimage?figure=${encodeURIComponent(fig)}&direction=2&head_direction=2&size=m`;
+      img.dataset.src = toLocalHabboProxyUrl(
+        `https://www.habbo.com/habbo-imaging/avatarimage?figure=${encodeURIComponent(fig)}&direction=2&head_direction=2&size=m`
+      );
       obs.observe(img);
       imgWrap.appendChild(img);
       btn.appendChild(imgWrap);
@@ -674,7 +679,9 @@ export class HabboWardrobeController {
         const selectedBtn = this.opts.gridEl.querySelector('.looks-item.selected img') as HTMLImageElement | null;
         if (selectedBtn) {
           const fig = `${this.activeCategory}-${part.id}-${part.colors.join('-')}`;
-          selectedBtn.src = `https://www.habbo.com/habbo-imaging/avatarimage?figure=${encodeURIComponent(fig)}&direction=2&head_direction=2&size=m`;
+          selectedBtn.src = toLocalHabboProxyUrl(
+            `https://www.habbo.com/habbo-imaging/avatarimage?figure=${encodeURIComponent(fig)}&direction=2&head_direction=2&size=m`
+          );
         }
       });
       frag.appendChild(swatch);

@@ -6,6 +6,7 @@ import {
   DEFAULT_AVATAR_COLORS,
   buildHabboAvatarUrl,
   normalizeAvatarColors,
+  toLocalHabboProxyUrl,
 } from './avatarRenderer';
 import { FurniCatalogController } from './furniCatalog';
 import { NavigatorController } from './navigator';
@@ -81,13 +82,10 @@ async function bootstrap(): Promise<void> {
   const sidebarAccountSub = document.getElementById('sidebar-account-sub') as HTMLDivElement;
   const chatDock = document.getElementById('chat-dock') as HTMLDivElement;
   const bottomRightActions = document.getElementById('bottom-right-actions') as HTMLDivElement;
-  const bottomHelpBtn = document.getElementById('bottom-help-btn') as HTMLButtonElement;
-  const bottomRoomsBtn = document.getElementById('bottom-rooms-btn') as HTMLButtonElement;
-  const dockEmotesBtn = document.getElementById('dock-emotes-btn') as HTMLButtonElement;
+  const bottomLogoutBtn = document.getElementById('bottom-logout-btn') as HTMLButtonElement;
   const dockProxyButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-proxy-click]'));
   const navigatorModal = document.getElementById('navigator-modal') as HTMLDivElement;
   const furniModal = document.getElementById('furni-modal') as HTMLDivElement;
-  const connDot = document.getElementById('conn-dot') as HTMLSpanElement;
   const roomTitleText = document.getElementById('room-title-text') as HTMLSpanElement;
   const onlineBadge = document.getElementById('online-badge') as HTMLSpanElement;
 
@@ -103,7 +101,6 @@ async function bootstrap(): Promise<void> {
   const historyClose = document.getElementById('history-close') as HTMLButtonElement;
   const looksBtn = document.getElementById('looks-btn') as HTMLButtonElement;
   const habboBtn = document.getElementById('habbo-btn') as HTMLButtonElement;
-  const styleBtn = document.getElementById('style-btn') as HTMLButtonElement;
   const customizePanel = document.getElementById('customize-panel') as HTMLDivElement;
   const customizeRows = document.getElementById('customize-rows') as HTMLDivElement;
   const customizeClose = document.getElementById('customize-close') as HTMLButtonElement;
@@ -120,19 +117,20 @@ async function bootstrap(): Promise<void> {
   const propsBtn = document.getElementById('props-btn') as HTMLButtonElement;
   const muteBtn = document.getElementById('mute-btn') as HTMLButtonElement;
 
+  const avatarActionMenu = document.getElementById('avatar-action-menu') as HTMLDivElement;
+  const avatarMenuName = document.getElementById('avatar-menu-name') as HTMLDivElement;
+  const avatarMenuSelfActions = document.getElementById('avatar-menu-self-actions') as HTMLDivElement;
+  const avatarMenuRemoteActions = document.getElementById('avatar-menu-remote-actions') as HTMLDivElement;
+  const avatarMenuWhisperBtn = document.getElementById('avatar-menu-whisper') as HTMLButtonElement;
+  const avatarMenuClose = document.getElementById('avatar-menu-close') as HTMLButtonElement;
+  const avatarMenuButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[data-avatar-action]')
+  );
+
   const chatModeBtn = document.getElementById('chat-mode-btn') as HTMLButtonElement;
-  const emoteToggleBtn = document.getElementById('emote-toggle-btn') as HTMLButtonElement;
-  const emoteBar = document.getElementById('emote-bar') as HTMLDivElement;
   const whisperChip = document.getElementById('whisper-chip') as HTMLSpanElement;
   const whisperTargetLabel = document.getElementById('whisper-target-label') as HTMLSpanElement;
   const whisperClearBtn = document.getElementById('whisper-clear-btn') as HTMLButtonElement;
-  const actionWaveBtn = document.getElementById('action-wave-btn') as HTMLButtonElement;
-  const actionSitBtn = document.getElementById('action-sit-btn') as HTMLButtonElement;
-  const actionDanceBtn = document.getElementById('action-dance-btn') as HTMLButtonElement;
-  const actionDance2Btn = document.getElementById('action-dance2-btn') as HTMLButtonElement;
-  const actionDance3Btn = document.getElementById('action-dance3-btn') as HTMLButtonElement;
-  const actionDance4Btn = document.getElementById('action-dance4-btn') as HTMLButtonElement;
-  const actionStandBtn = document.getElementById('action-stand-btn') as HTMLButtonElement;
 
   const furniBar = document.getElementById('furni-bar') as HTMLDivElement;
   const furniBarName = document.getElementById('furni-bar-name') as HTMLSpanElement;
@@ -162,7 +160,6 @@ async function bootstrap(): Promise<void> {
   const playerCardMottoInput = document.getElementById('player-card-motto-input') as HTMLInputElement;
   const playerCardMottoSave = document.getElementById('player-card-motto-save') as HTMLButtonElement;
   const cardRespectBtn = document.getElementById('card-respect-btn') as HTMLButtonElement;
-  const cardWhisperBtn = document.getElementById('card-whisper-btn') as HTMLButtonElement;
   const cardFriendBtn = document.getElementById('card-friend-btn') as HTMLButtonElement;
   const cardRightsBtn = document.getElementById('card-rights-btn') as HTMLButtonElement;
   const cardKickBtn = document.getElementById('card-kick-btn') as HTMLButtonElement;
@@ -236,7 +233,9 @@ async function bootstrap(): Promise<void> {
   let whisperTarget: { id: string; name: string } | null = null;
   let selectedFurni: PlacedFurni | null = null;
   let inspectedPlayer: RemotePlayerState | 'self' | null = null;
+  let avatarMenuTarget: RemotePlayerState | 'self' | null = null;
   let toastTimer: number | null = null;
+  const latestAvatarAnchors = new Map<string, { x: number; y: number }>();
 
   const showToast = (message: string, durationMs = 3400) => {
     toastEl.textContent = message;
@@ -263,14 +262,14 @@ async function bootstrap(): Promise<void> {
     const look = loftScene.getLocalLook();
     sidebarAvatarImg.src =
       look.figure || look.username
-        ? buildHabboAvatarUrl(look, 0, false)
+        ? toLocalHabboProxyUrl(buildHabboAvatarUrl(look, 0, false))
         : 'assets/sprites/avatar/idle_se.png';
   };
 
   const updateOnlineBadge = () => {
     const count = loftScene.getOnlineCount();
     sidebarConnEmblem.classList.toggle('online', isWsConnected);
-    connDot.classList.toggle('offline', !isWsConnected);
+    sidebarConnEmblem.title = isWsConnected ? 'Connected' : 'Reconnecting...';
     onlineBadge.classList.toggle('offline', !isWsConnected);
     onlineBadge.textContent = isWsConnected ? `${count} online` : 'reconnecting...';
     roomTitleText.textContent = loftScene.getRoomName() || 'Quiet Corner Loft';
@@ -299,7 +298,7 @@ async function bootstrap(): Promise<void> {
       ? `Whisper to ${whisperTarget.name}...`
       : chatMode === 'shout'
       ? 'Shout to the whole room...'
-      : 'Click a tile to walk, or type to chat...';
+      : 'Click here to chat...';
     if (whisperTarget) {
       whisperChip.classList.add('visible');
       whisperTargetLabel.textContent = `Whisper: ${whisperTarget.name}`;
@@ -310,12 +309,49 @@ async function bootstrap(): Promise<void> {
 
   const updateEmoteButtonsUI = () => {
     const act = loftScene.getLocalAction();
-    actionWaveBtn.classList.toggle('active', act === 'wav');
-    actionSitBtn.classList.toggle('active', act === 'sit');
-    actionDanceBtn.classList.toggle('active', act === 'dance');
-    actionDance2Btn.classList.toggle('active', act === 'dance2');
-    actionDance3Btn.classList.toggle('active', act === 'dance3');
-    actionDance4Btn.classList.toggle('active', act === 'dance4');
+    for (const btn of avatarMenuButtons) {
+      const btnAct = (btn.dataset.avatarAction ?? '') as AvatarAction;
+      btn.classList.toggle('active', btnAct !== '' && act === btnAct);
+    }
+  };
+
+  const positionAvatarActionMenu = (screenX: number, screenTopY: number) => {
+    if (!avatarActionMenu.classList.contains('open')) return;
+    const w = avatarActionMenu.offsetWidth || 118;
+    const h = avatarActionMenu.offsetHeight || 190;
+    const left = Math.round(Math.min(window.innerWidth - w - 8, Math.max(8, screenX - w / 2)));
+    const top = Math.round(Math.min(window.innerHeight - h - 14, Math.max(8, screenTopY - h - 10)));
+    avatarActionMenu.style.left = `${left}px`;
+    avatarActionMenu.style.top = `${top}px`;
+  };
+
+  const getActiveMenuTargetId = (): string | null =>
+    avatarMenuTarget === 'self' ? 'self' : avatarMenuTarget ? avatarMenuTarget.id : null;
+
+  const openAvatarMenu = (target: RemotePlayerState | 'self' | null) => {
+    avatarMenuTarget = target;
+    const open = target !== null;
+    if (target === 'self') {
+      avatarMenuName.textContent = currentUser?.username || loftScene.getNickname() || 'You';
+      avatarMenuSelfActions.style.display = 'flex';
+      avatarMenuSelfActions.style.flexDirection = 'column';
+      avatarMenuRemoteActions.style.display = 'none';
+      updateEmoteButtonsUI();
+    } else if (target) {
+      avatarMenuName.textContent = target.nickname || 'Guest';
+      avatarMenuSelfActions.style.display = 'none';
+      avatarMenuRemoteActions.style.display = 'flex';
+      avatarMenuRemoteActions.style.flexDirection = 'column';
+    }
+    avatarActionMenu.classList.toggle('open', open);
+    const targetId = getActiveMenuTargetId();
+    loftScene.setAvatarMenuTarget(targetId);
+    if (open && targetId) {
+      const anchor = latestAvatarAnchors.get(targetId);
+      if (anchor) {
+        positionAvatarActionMenu(anchor.x, anchor.y);
+      }
+    }
   };
 
   const updateFurniBarUI = (item: PlacedFurni | null) => {
@@ -343,7 +379,7 @@ async function bootstrap(): Promise<void> {
       const look = loftScene.getLocalLook();
       playerCardImg.src =
         look.figure || look.username
-          ? buildHabboAvatarUrl(look, 0, false)
+          ? toLocalHabboProxyUrl(buildHabboAvatarUrl(look, 0, false))
           : 'assets/sprites/avatar/idle_se.png';
       playerCardName.textContent = currentUser?.username || loftScene.getNickname();
       playerCardRole.textContent = loftScene.getIsOwner()
@@ -357,7 +393,6 @@ async function bootstrap(): Promise<void> {
       playerCardMottoEditRow.style.display = currentUser ? 'flex' : 'none';
       playerCardMottoInput.value = mottoText;
       cardRespectBtn.style.display = 'none';
-      cardWhisperBtn.style.display = 'none';
       cardFriendBtn.style.display = 'none';
       cardRightsBtn.style.display = 'none';
       cardKickBtn.style.display = 'none';
@@ -376,7 +411,7 @@ async function bootstrap(): Promise<void> {
     };
     playerCardImg.src =
       look.figure || look.username
-        ? buildHabboAvatarUrl(look, 0, false)
+        ? toLocalHabboProxyUrl(buildHabboAvatarUrl(look, 0, false))
         : 'assets/sprites/avatar/idle_se.png';
     playerCardName.textContent = latest.nickname;
     playerCardRole.textContent = latest.isOwner
@@ -392,7 +427,6 @@ async function bootstrap(): Promise<void> {
 
     const hasAccount = Boolean(latest.accountId);
     cardRespectBtn.style.display = hasAccount && currentUser ? '' : 'none';
-    cardWhisperBtn.style.display = '';
     cardFriendBtn.style.display = hasAccount && currentUser ? '' : 'none';
     const showRights = loftScene.getIsOwner() && hasAccount && !latest.isOwner;
     cardRightsBtn.style.display = showRights ? '' : 'none';
@@ -430,6 +464,9 @@ async function bootstrap(): Promise<void> {
       accountProfileView.style.display = 'none';
     }
     syncDockProxyStates();
+    if (avatarActionMenu.classList.contains('open') && avatarMenuTarget === 'self') {
+      avatarMenuName.textContent = currentUser?.username || loftScene.getNickname() || 'You';
+    }
     if (inspectedPlayer === 'self') {
       updatePlayerCardUI();
     }
@@ -524,6 +561,7 @@ async function bootstrap(): Promise<void> {
           const prevRoomId = loftScene.getRoomId();
           if (prevRoomId !== event.payload.roomId) {
             clearChatHistoryUI();
+            openAvatarMenu(null);
             inspectedPlayer = null;
             updatePlayerCardUI();
             updateFurniBarUI(null);
@@ -553,6 +591,14 @@ async function bootstrap(): Promise<void> {
           loftScene.upsertRemotePlayer(event.player);
           updateOnlineBadge();
           if (
+            avatarMenuTarget &&
+            avatarMenuTarget !== 'self' &&
+            avatarMenuTarget.id === event.player.id
+          ) {
+            avatarMenuTarget = event.player;
+            avatarMenuName.textContent = event.player.nickname || 'Guest';
+          }
+          if (
             inspectedPlayer &&
             inspectedPlayer !== 'self' &&
             inspectedPlayer.id === event.player.id
@@ -563,7 +609,15 @@ async function bootstrap(): Promise<void> {
         }
         case 'player:left': {
           loftScene.removeRemotePlayer(event.id);
+          latestAvatarAnchors.delete(event.id);
           updateOnlineBadge();
+          if (
+            avatarMenuTarget &&
+            avatarMenuTarget !== 'self' &&
+            avatarMenuTarget.id === event.id
+          ) {
+            openAvatarMenu(null);
+          }
           if (inspectedPlayer && inspectedPlayer !== 'self' && inspectedPlayer.id === event.id) {
             inspectedPlayer = null;
             updatePlayerCardUI();
@@ -812,8 +866,34 @@ async function bootstrap(): Promise<void> {
       updateFurniBarUI(item);
     },
     onSelectPlayer: (player) => {
+      if (player === 'self') {
+        inspectedPlayer = null;
+        updatePlayerCardUI();
+        openAvatarMenu(avatarMenuTarget === 'self' ? null : 'self');
+        return;
+      }
+      if (!player) {
+        openAvatarMenu(null);
+        inspectedPlayer = null;
+        updatePlayerCardUI();
+        return;
+      }
+      const isSameRemote =
+        avatarMenuTarget !== null &&
+        avatarMenuTarget !== 'self' &&
+        avatarMenuTarget.id === player.id;
       inspectedPlayer = player;
       updatePlayerCardUI();
+      openAvatarMenu(isSameRemote ? null : player);
+    },
+    onAvatarMenuAnchor: (targetId, screenX, screenTopY) => {
+      latestAvatarAnchors.set(targetId, { x: screenX, y: screenTopY });
+      if (
+        avatarActionMenu.classList.contains('open') &&
+        getActiveMenuTargetId() === targetId
+      ) {
+        positionAvatarActionMenu(screenX, screenTopY);
+      }
     },
     onToast: (message) => {
       showToast(message);
@@ -845,7 +925,6 @@ async function bootstrap(): Promise<void> {
 
   const setStylePanelOpen = (open: boolean) => {
     customizePanel.classList.toggle('open', open);
-    styleBtn.classList.toggle('active', open);
     syncDockProxyStates();
     if (open) {
       syncStylePanelUI();
@@ -1284,12 +1363,19 @@ async function bootstrap(): Promise<void> {
     const dockOffset = visibleOnPlay && !isMobile && left <= 40 ? width : 0;
     uiOverlay.style.setProperty('--sidebar-dock-offset', `${dockOffset}px`);
     loftScene.setSidebarInset(dockOffset);
+
+    const handleTop = Math.min(vh - 34, Math.max(34, Math.round(top + height / 2)));
+    const handleLeft = isSidebarHidden
+      ? 0
+      : Math.min(vw - 20, Math.max(0, Math.round(left + width - 1)));
+    sidebarHideBtn.style.left = `${handleLeft}px`;
+    sidebarHideBtn.style.top = `${isSidebarHidden ? Math.round(vh / 2) : handleTop}px`;
   };
 
   const setSidebarHidden = (hidden: boolean) => {
     isSidebarHidden = hidden;
     habboSidebar.classList.toggle('sidebar-collapsed', hidden);
-    sidebarHideBtn.classList.toggle('active', !hidden);
+    sidebarHideBtn.classList.toggle('collapsed', hidden);
     sidebarHideBtn.title = hidden ? 'Show Side Menu' : 'Hide Side Menu';
     applySidebarLayout();
   };
@@ -1304,6 +1390,7 @@ async function bootstrap(): Promise<void> {
     }
     titleOverlay.classList.add('hidden');
     habboSidebar.classList.remove('hidden-hud', 'sb-title-auth-open');
+    sidebarHideBtn.classList.remove('hidden-hud');
     chatDock.classList.remove('hidden-hud');
     bottomRightActions.classList.remove('hidden-hud');
     loftScene.startPlaying();
@@ -1416,12 +1503,6 @@ async function bootstrap(): Promise<void> {
     audio.unlockAndStart();
     audio.playClick();
     void applyHabboUsername('');
-  });
-
-  styleBtn.addEventListener('click', () => {
-    audio.unlockAndStart();
-    audio.playClick();
-    setStylePanelOpen(!customizePanel.classList.contains('open'));
   });
 
   customizeClose.addEventListener('click', () => {
@@ -1708,38 +1789,48 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  bottomHelpBtn.addEventListener('click', () => {
+  bottomLogoutBtn.addEventListener('click', async () => {
     audio.unlockAndStart();
     audio.playClick();
-    showToast(
-      'Walk: Click tiles or WASD/Arrows • Chat: Enter (Shift+Enter to Shout) • Shortcuts: N Rooms, F Furni, L Looks, C Style, H History, B Expand',
-      5200
-    );
+
+    closeActiveSubview();
+    openAvatarMenu(null);
+    whisperTarget = null;
+    loftScene.selectFurni(null);
+    updateFurniBarUI(null);
+    inspectedPlayer = null;
+    updatePlayerCardUI();
+
+    const wasSignedIn = currentUser !== null;
+    if (wasSignedIn) {
+      await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+      setAuthToken(null);
+      const savedGuestName = await loadSetting('nickname', 'You');
+      loftScene.setNickname(savedGuestName || 'You');
+      nicknameInput.value = loftScene.getNickname();
+      applySignedInUser(null);
+      realtime.sendJoinNow();
+    }
+
+    loftScene.returnToTitle();
+    habboSidebar.classList.add('hidden-hud');
+    habboSidebar.classList.remove('sb-title-auth-open', 'sidebar-collapsed');
+    sidebarHideBtn.classList.add('hidden-hud');
+    sidebarHideBtn.classList.remove('collapsed');
+    chatDock.classList.add('hidden-hud');
+    bottomRightActions.classList.add('hidden-hud');
+    buildHint.classList.remove('visible');
+    updateBuildUI();
+    updateEmoteButtonsUI();
+    updateChatModeUI();
+    titleOverlay.classList.remove('hidden');
+
+    if (wasSignedIn) {
+      showToast('Logged out');
+    }
   });
 
-  bottomRoomsBtn.addEventListener('click', () => {
-    roomsBtn.click();
-  });
-
-  const setEmoteBarOpen = (open: boolean) => {
-    emoteBar.classList.toggle('open', open);
-    emoteToggleBtn.classList.toggle('active', open);
-    dockEmotesBtn.classList.toggle('active', open);
-  };
-
-  emoteToggleBtn.addEventListener('click', () => {
-    audio.unlockAndStart();
-    audio.playClick();
-    setEmoteBarOpen(!emoteBar.classList.contains('open'));
-  });
-
-  dockEmotesBtn.addEventListener('click', () => {
-    audio.unlockAndStart();
-    audio.playClick();
-    setEmoteBarOpen(!emoteBar.classList.contains('open'));
-  });
-
-  // Emotes & Chat Mode bar
+  // Avatar action tooltip menu & chat mode bar
   chatModeBtn.addEventListener('click', () => {
     audio.unlockAndStart();
     audio.playClick();
@@ -1760,17 +1851,44 @@ async function bootstrap(): Promise<void> {
     updateEmoteButtonsUI();
   };
 
-  actionWaveBtn.addEventListener('click', () => toggleEmote('wav'));
-  actionSitBtn.addEventListener('click', () => toggleEmote('sit'));
-  actionDanceBtn.addEventListener('click', () => toggleEmote('dance'));
-  actionDance2Btn.addEventListener('click', () => toggleEmote('dance2'));
-  actionDance3Btn.addEventListener('click', () => toggleEmote('dance3'));
-  actionDance4Btn.addEventListener('click', () => toggleEmote('dance4'));
-  actionStandBtn.addEventListener('click', () => {
+  avatarMenuClose.addEventListener('click', () => {
     audio.unlockAndStart();
     audio.playClick();
-    loftScene.setLocalAction('');
-    updateEmoteButtonsUI();
+    openAvatarMenu(null);
+  });
+
+  avatarMenuWhisperBtn.addEventListener('click', () => {
+    if (!avatarMenuTarget || avatarMenuTarget === 'self') return;
+    audio.unlockAndStart();
+    audio.playClick();
+    whisperTarget = { id: avatarMenuTarget.id, name: avatarMenuTarget.nickname };
+    updateChatModeUI();
+    openAvatarMenu(null);
+    chatInput.focus();
+  });
+
+  for (const btn of avatarMenuButtons) {
+    btn.addEventListener('click', () => {
+      const act = (btn.dataset.avatarAction ?? '') as AvatarAction;
+      if (act === '') {
+        audio.unlockAndStart();
+        audio.playClick();
+        loftScene.setLocalAction('');
+        updateEmoteButtonsUI();
+      } else {
+        toggleEmote(act);
+      }
+      openAvatarMenu(null);
+    });
+  }
+
+  window.addEventListener('pointerdown', (e) => {
+    if (!avatarActionMenu.classList.contains('open')) return;
+    const target = e.target as Node | null;
+    if (target && (avatarActionMenu.contains(target) || target === phaserGame.canvas)) {
+      return;
+    }
+    openAvatarMenu(null);
   });
 
   // Selected Furni Action Bar
@@ -1872,13 +1990,6 @@ async function bootstrap(): Promise<void> {
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to respect');
     }
-  });
-
-  cardWhisperBtn.addEventListener('click', () => {
-    if (!inspectedPlayer || inspectedPlayer === 'self') return;
-    whisperTarget = { id: inspectedPlayer.id, name: inspectedPlayer.nickname };
-    updateChatModeUI();
-    chatInput.focus();
   });
 
   cardFriendBtn.addEventListener('click', async () => {
@@ -1994,6 +2105,9 @@ async function bootstrap(): Promise<void> {
   accountLogoutBtn.addEventListener('click', async () => {
     await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
     setAuthToken(null);
+    const savedGuestName = await loadSetting('nickname', 'You');
+    loftScene.setNickname(savedGuestName || 'You');
+    nicknameInput.value = loftScene.getNickname();
     applySignedInUser(null);
     accountModal.classList.remove('open');
     realtime.sendJoinNow();
@@ -2134,7 +2248,7 @@ async function bootstrap(): Promise<void> {
       }
     }
     shiftHeldOnSubmit = false;
-    chatInput.blur();
+    chatInput.focus();
   });
 
   // Global hotkeys
@@ -2223,9 +2337,9 @@ async function bootstrap(): Promise<void> {
         if (loftScene.isPlacingFurni()) {
           e.preventDefault();
           loftScene.cancelFurniPlacement();
-        } else if (emoteBar.classList.contains('open')) {
+        } else if (avatarActionMenu.classList.contains('open')) {
           e.preventDefault();
-          setEmoteBarOpen(false);
+          openAvatarMenu(null);
         } else if (historyPanel.classList.contains('open')) {
           e.preventDefault();
           setHistoryPanelOpen(false);

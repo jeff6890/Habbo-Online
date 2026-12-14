@@ -1084,72 +1084,60 @@ export interface HabboDanceStep {
 
 const HABBO_DANCE_SEQUENCES: Record<
   HabboDanceId,
-  { frameDuration: number; steps: readonly HabboDanceStep[] }
+  { frameDuration: number; steps: readonly Omit<HabboDanceStep, 'dx' | 'dy'>[] }
 > = {
-  // Dance 1: Classic Habbo Dance (Dance1.swf)
+  // Dance 1: Classic Habbo Dance (no hand raised)
   dance: {
+    frameDuration: 0.15,
+    steps: [
+      { pose: 'wlk', frame: 0, headDelta: 0 },
+      { pose: 'wlk', frame: 1, headDelta: 1 },
+      { pose: 'wlk', frame: 2, headDelta: 1 },
+      { pose: 'wlk', frame: 3, headDelta: 0 },
+      { pose: 'wlk', frame: 0, headDelta: 0 },
+      { pose: 'wlk', frame: 1, headDelta: -1 },
+      { pose: 'wlk', frame: 2, headDelta: -1 },
+      { pose: 'wlk', frame: 3, headDelta: 0 },
+    ],
+  },
+  // Dance 2: HC Pogo Mogo
+  dance2: {
+    frameDuration: 0.14,
+    steps: [
+      { pose: 'wav', frame: 0, headDelta: 0 },
+      { pose: 'wlk_wav', frame: 0, headDelta: 0 },
+      { pose: 'wlk_wav', frame: 1, headDelta: 0 },
+      { pose: 'wav', frame: 1, headDelta: 0 },
+      { pose: 'wlk_wav', frame: 0, headDelta: 0 },
+      { pose: 'wlk_wav', frame: 1, headDelta: 0 },
+    ],
+  },
+  // Dance 3: HC Duck Funk
+  dance3: {
     frameDuration: 0.145,
     steps: [
-      { pose: 'wlk', frame: 0, headDelta: 0, dx: 0, dy: 0 },
-      { pose: 'wlk', frame: 0, headDelta: 0, dx: 0, dy: 0 },
-      { pose: 'wav', frame: 0, headDelta: 1, dx: 0, dy: -1 },
-      { pose: 'wlk', frame: 1, headDelta: 1, dx: 0, dy: -1 },
-      { pose: 'wlk', frame: 2, headDelta: 0, dx: 0, dy: 0 },
-      { pose: 'wlk', frame: 2, headDelta: 0, dx: 0, dy: 0 },
-      { pose: 'wav', frame: 1, headDelta: -1, dx: 0, dy: -1 },
-      { pose: 'wlk', frame: 3, headDelta: -1, dx: 0, dy: -1 },
+      { pose: 'wlk', frame: 0, headDelta: -1 },
+      { pose: 'wlk', frame: 1, headDelta: -1 },
+      { pose: 'wlk', frame: 2, headDelta: 0 },
+      { pose: 'wlk', frame: 3, headDelta: 1 },
+      { pose: 'wlk', frame: 0, headDelta: 1 },
+      { pose: 'wlk', frame: 1, headDelta: 1 },
+      { pose: 'wlk', frame: 2, headDelta: 0 },
+      { pose: 'wlk', frame: 3, headDelta: -1 },
     ],
   },
-  // Dance 2: HC Pogo Mogo (Dance2.swf)
-  dance2: {
-    frameDuration: 0.11,
-    steps: [
-      { pose: 'wlk_wav', frame: 0, headDelta: 0, dx: 0, dy: 1 },
-      { pose: 'wlk_wav', frame: 0, headDelta: 0, dx: 0, dy: 2 },
-      { pose: 'wlk_wav', frame: 0, headDelta: 0, dx: 0, dy: 1 },
-      { pose: 'wav', frame: 0, headDelta: 0, dx: 0, dy: 0 },
-      { pose: 'wav', frame: 1, headDelta: 0, dx: 0, dy: -2 },
-      { pose: 'wav', frame: 1, headDelta: 0, dx: 0, dy: -4 },
-      { pose: 'wav', frame: 1, headDelta: 0, dx: 0, dy: -2 },
-      { pose: 'wav', frame: 1, headDelta: 0, dx: 0, dy: 0 },
-    ],
-  },
-  // Dance 3: HC Duck Funk (Dance3.swf)
-  dance3: {
-    frameDuration: 0.11,
-    steps: [
-      { pose: 'wlk', frame: 1, headDelta: -1, dx: -2, dy: 2 },
-      { pose: 'wlk', frame: 1, headDelta: -1, dx: -1, dy: 2 },
-      { pose: 'wlk', frame: 1, headDelta: -1, dx: 0, dy: 0 },
-      { pose: 'wlk', frame: 1, headDelta: -1, dx: 1, dy: 0 },
-      { pose: 'wlk', frame: 2, headDelta: 0, dx: 2, dy: 0 },
-      { pose: 'wlk', frame: 2, headDelta: 1, dx: 1, dy: 0 },
-      { pose: 'wlk', frame: 0, headDelta: 1, dx: 0, dy: 2 },
-      { pose: 'wlk', frame: 0, headDelta: 1, dx: -1, dy: 2 },
-      { pose: 'wlk', frame: 0, headDelta: 1, dx: -2, dy: 0 },
-      { pose: 'wlk', frame: 0, headDelta: 0, dx: -3, dy: 0 },
-    ],
-  },
-  // Dance 4: HC The Rollie (Dance4.swf)
+  // Dance 4: HC The Rollie
   dance4: {
-    frameDuration: 0.095,
+    frameDuration: 0.135,
     steps: [
-      { pose: 'wlk', frame: 0, headDelta: 1, dx: 4, dy: 0 },
-      { pose: 'wlk', frame: 0, headDelta: 1, dx: 3, dy: 0 },
-      { pose: 'wlk', frame: 1, headDelta: 1, dx: 2, dy: -2 },
-      { pose: 'wlk', frame: 1, headDelta: 1, dx: 1, dy: -2 },
-      { pose: 'wlk', frame: 2, headDelta: 1, dx: 0, dy: 0 },
-      { pose: 'wlk', frame: 2, headDelta: 1, dx: -1, dy: 0 },
-      { pose: 'wlk', frame: 3, headDelta: 1, dx: -2, dy: -2 },
-      { pose: 'wlk', frame: 3, headDelta: 0, dx: -3, dy: -2 },
-      { pose: 'wlk', frame: 0, headDelta: -1, dx: -2, dy: 0 },
-      { pose: 'wlk', frame: 0, headDelta: -1, dx: -1, dy: 0 },
-      { pose: 'wlk', frame: 1, headDelta: -1, dx: 0, dy: -2 },
-      { pose: 'wlk', frame: 1, headDelta: -1, dx: 1, dy: -2 },
-      { pose: 'wlk', frame: 2, headDelta: -1, dx: 2, dy: 0 },
-      { pose: 'wlk', frame: 2, headDelta: -1, dx: 3, dy: 0 },
-      { pose: 'wlk', frame: 3, headDelta: -1, dx: 4, dy: -2 },
-      { pose: 'wlk', frame: 3, headDelta: 0, dx: 5, dy: -2 },
+      { pose: 'wlk', frame: 0, headDelta: 0 },
+      { pose: 'wlk', frame: 1, headDelta: 1 },
+      { pose: 'wlk', frame: 2, headDelta: 1 },
+      { pose: 'wlk', frame: 3, headDelta: 0 },
+      { pose: 'wlk', frame: 0, headDelta: 0 },
+      { pose: 'wlk', frame: 1, headDelta: -1 },
+      { pose: 'wlk', frame: 2, headDelta: -1 },
+      { pose: 'wlk', frame: 3, headDelta: 0 },
     ],
   },
 };
@@ -1159,9 +1147,37 @@ export function isHabboDanceAction(action: string): action is HabboDanceId {
 }
 
 export function getHabboDanceStep(danceId: HabboDanceId, elapsedSec: number): HabboDanceStep {
+  const t = Math.max(0, elapsedSec);
   const seq = HABBO_DANCE_SEQUENCES[danceId];
-  const idx = Math.floor(Math.max(0, elapsedSec) / seq.frameDuration) % seq.steps.length;
-  return seq.steps[idx];
+  const idx = Math.floor(t / seq.frameDuration) % seq.steps.length;
+  const base = seq.steps[idx];
+  const cycleSec = seq.frameDuration * seq.steps.length;
+  const phase = (t % cycleSec) / cycleSec;
+
+  let dx = 0;
+  let dy = 0;
+  if (danceId === 'dance') {
+    dx = Math.round(Math.sin(phase * Math.PI * 2) * 1.2);
+    dy = Math.round(-Math.abs(Math.sin(phase * Math.PI * 4)) * 1.5);
+  } else if (danceId === 'dance2') {
+    // Smooth continuous pogo bounce (springy dip + high lift)
+    const bounce = Math.sin(phase * Math.PI * 3);
+    dy = Math.round(1 - Math.pow(Math.abs(bounce), 0.8) * 5.5);
+  } else if (danceId === 'dance3') {
+    // Smooth symmetric Duck Funk side-to-side waddle
+    dx = Math.round(Math.sin(phase * Math.PI * 2) * 3.0);
+    dy = Math.round((1 - Math.cos(phase * Math.PI * 4)) * 1.0);
+  } else if (danceId === 'dance4') {
+    // Smooth symmetric Rollie slide + dip
+    dx = Math.round(Math.sin(phase * Math.PI * 2) * 4.5);
+    dy = Math.round(-Math.abs(Math.sin(phase * Math.PI * 4)) * 2.5);
+  }
+
+  return {
+    ...base,
+    dx,
+    dy,
+  };
 }
 
 function wrapHabboDir(habboDir: number, delta: number): number {
@@ -1270,6 +1286,17 @@ export function getHabboFallbackUrl(key: string): string | undefined {
   return habboFallbackUrls.get(key);
 }
 
+const habboPendingLoads = new Map<string, Promise<boolean>>();
+
+export function toLocalHabboProxyUrl(url: string): string {
+  const prefix = 'https://www.habbo.com/habbo-imaging/avatarimage';
+  if (url.startsWith(prefix)) {
+    const sep = url.includes('?') ? '&' : '?';
+    return `/api/habbo/avatarimage${url.slice(prefix.length)}${sep}uncrop=3`;
+  }
+  return url;
+}
+
 function loadImageElement(url: string, withCors: boolean): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -1292,22 +1319,47 @@ async function loadHabboImageByUrl(
     return true;
   }
 
-  try {
-    const img = await loadImageElement(url, true);
-    if (!scene.textures.exists(key)) {
-      scene.textures.addImage(key, img);
-      scene.textures.get(key)?.setFilter(filterMode);
+  const existing = habboPendingLoads.get(key);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const proxyUrl = toLocalHabboProxyUrl(url);
+    if (proxyUrl !== url) {
+      try {
+        const img = await loadImageElement(proxyUrl, false);
+        if (!scene.textures.exists(key)) {
+          scene.textures.addImage(key, img);
+          scene.textures.get(key)?.setFilter(filterMode);
+        }
+        return true;
+      } catch {
+        // Fall through to direct URL load if proxy fails
+      }
     }
-    return true;
-  } catch {
-    // Retry without CORS so browsers can still display via DOM <img> fallback if CORS blocks WebGL
+
     try {
-      await loadImageElement(url, false);
-      habboFallbackUrls.set(key, url);
+      const img = await loadImageElement(url, true);
+      if (!scene.textures.exists(key)) {
+        scene.textures.addImage(key, img);
+        scene.textures.get(key)?.setFilter(filterMode);
+      }
       return true;
     } catch {
-      return false;
+      try {
+        await loadImageElement(url, false);
+        habboFallbackUrls.set(key, url);
+        return true;
+      } catch {
+        return false;
+      }
     }
+  })();
+
+  habboPendingLoads.set(key, task);
+  try {
+    return await task;
+  } finally {
+    habboPendingLoads.delete(key);
   }
 }
 
@@ -1352,7 +1404,7 @@ export async function ensureHabboActionSprite(
     const seen = new Set<string>();
     const tasks: Promise<boolean>[] = [];
     for (const step of HABBO_DANCE_SEQUENCES[action].steps) {
-      const key = getHabboDanceStepTextureKey(look, dir, step);
+      const key = getHabboDanceStepTextureKey(look, dir, { ...step, dx: 0, dy: 0 });
       if (seen.has(key)) continue;
       seen.add(key);
       if (step.pose === 'wlk') {
@@ -1372,7 +1424,7 @@ export async function ensureHabboActionSprite(
 async function loadHabboHeadSprite(scene: Phaser.Scene, look: HabboLookRef): Promise<boolean> {
   const key = getHabboHeadTextureKey(look);
   const url = buildHabboHeadUrl(look);
-  return loadHabboImageByUrl(scene, key, url, Phaser.Textures.FilterMode.LINEAR);
+  return loadHabboImageByUrl(scene, key, url, Phaser.Textures.FilterMode.NEAREST);
 }
 
 export async function preloadHabboAvatarSprites(
@@ -1402,12 +1454,18 @@ export async function preloadHabboAvatarSprites(
     return false;
   }
 
-  // Load remaining 7 directions + common emote frames (wav f0/f1, sit+blink) in background
+  // Load remaining 7 directions + common emote & dance frames in background
   const restTasks: Promise<boolean>[] = [
     loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wav', 0),
     loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wav', 1),
+    loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wlk_wav', 0),
+    loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wlk_wav', 1),
     loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'sit', 0, 0, false),
     loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'sit', 0, 0, true),
+    ensureHabboActionSprite(scene, look, priorityDir, 'dance'),
+    ensureHabboActionSprite(scene, look, priorityDir, 'dance2'),
+    ensureHabboActionSprite(scene, look, priorityDir, 'dance3'),
+    ensureHabboActionSprite(scene, look, priorityDir, 'dance4'),
   ];
   for (const dir of ALL_FACING_DIRS) {
     if (dir === priorityDir) continue;

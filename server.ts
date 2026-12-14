@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import express, { type Request, type Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
+import { isPngTopClipped, uncropHabboAvatarPng } from './server/avatarUncrop.ts';
 import { findFurniByClassname, getFurniSpriteBundle, queryFurniCatalog } from './server/furni.ts';
 import {
   DEFAULT_AVATAR_COLORS,
@@ -705,6 +706,112 @@ async function main(): Promise<void> {
     } catch {
       res.status(404).send('Sprite not available');
     }
+  });
+
+  const avatarImageCache = new Map<string, Buffer>();
+  const avatarImageInFlight = new Map<
+    string,
+    Promise<{ buf: Buffer; stillClipped: boolean } | null>
+  >();
+  const MAX_AVATAR_IMAGE_CACHE = 600;
+
+  app.get('/api/habbo/avatarimage', async (req, res) => {
+    const figure = typeof req.query.figure === 'string' ? req.query.figure.trim().slice(0, 260) : '';
+    const user = typeof req.query.user === 'string' ? req.query.user.trim().slice(0, 32) : '';
+    if (!figure && !user) {
+      res.status(400).send('Missing user or figure');
+      return;
+    }
+    if (figure && !/^[a-z]{2}-\d+(?:-\d+)*(?:\.[a-z]{2}-\d+(?:-\d+)*)*$/i.test(figure)) {
+      res.status(400).send('Invalid figure');
+      return;
+    }
+
+    const dir = Math.min(8, Math.max(1, Number(req.query.direction) || 2));
+    const headDir = Math.min(8, Math.max(1, Number(req.query.head_direction) || dir));
+    const rawAction = typeof req.query.action === 'string' ? req.query.action.trim() : '';
+    const allowedActions = new Set(['', 'std', 'wlk', 'wav', 'wlk,wav', 'sit', 'lay']);
+    const action = allowedActions.has(rawAction) ? rawAction : '';
+    const frame = Math.min(7, Math.max(0, Number(req.query.frame) || 0));
+    const rawGesture = typeof req.query.gesture === 'string' ? req.query.gesture.trim() : 'nrm';
+    const allowedGestures = new Set(['nrm', 'sml', 'eyb', 'sad', 'agr', 'srp', 'spk']);
+    const gesture = allowedGestures.has(rawGesture) ? rawGesture : 'nrm';
+    const size = req.query.size === 'l' || req.query.size === 's' ? req.query.size : 'm';
+    const headonly = req.query.headonly === '1' ? '1' : '';
+
+    const params = new URLSearchParams();
+    if (figure) params.set('figure', figure);
+    else params.set('user', user);
+    params.set('direction', String(dir));
+    params.set('head_direction', String(headDir));
+    params.set('action', action);
+    if (action === 'wlk' || action === 'wav' || action === 'wlk,wav') {
+      params.set('frame', String(frame));
+    }
+    params.set('gesture', gesture);
+    params.set('size', size);
+    if (headonly) params.set('headonly', '1');
+
+    const cacheKey = params.toString();
+    const cached = avatarImageCache.get(cacheKey);
+    if (cached) {
+      avatarImageCache.delete(cacheKey);
+      avatarImageCache.set(cacheKey, cached);
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(cached);
+      return;
+    }
+
+    let pending = avatarImageInFlight.get(cacheKey);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const upstream = await fetch(
+            `https://www.habbo.com/habbo-imaging/avatarimage?${cacheKey}`
+          );
+          if (!upstream.ok) return null;
+          const rawBuf = Buffer.from(await upstream.arrayBuffer());
+          if (rawBuf.byteLength === 0) return null;
+          const buf = await uncropHabboAvatarPng(rawBuf, {
+            figure,
+            user,
+            dir,
+            headDir,
+            action,
+            frame,
+            size,
+            headonly,
+          });
+          const stillClipped = isPngTopClipped(buf);
+          if (!stillClipped) {
+            if (avatarImageCache.size >= MAX_AVATAR_IMAGE_CACHE) {
+              const oldestKey = avatarImageCache.keys().next().value;
+              if (oldestKey) avatarImageCache.delete(oldestKey);
+            }
+            avatarImageCache.set(cacheKey, buf);
+          }
+          return { buf, stillClipped };
+        } catch {
+          return null;
+        } finally {
+          avatarImageInFlight.delete(cacheKey);
+        }
+      })();
+      avatarImageInFlight.set(cacheKey, pending);
+    }
+
+    const result = await pending;
+    if (!result) {
+      res.status(404).send('Avatar image not available');
+      return;
+    }
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader(
+      'Cache-Control',
+      result.stillClipped ? 'no-store' : 'public, max-age=86400'
+    );
+    res.send(result.buf);
   });
 
   // --- Inventory ---

@@ -8,6 +8,7 @@ import {
   applyAvatarColors,
   applyNearestFilterToAvatarTextures,
   buildAllAvatarAndPropTextures,
+  buildHabboHeadUrl,
   ensureHabboActionSprite,
   getHabboDanceStep,
   getHabboDanceStepTextureKey,
@@ -15,7 +16,6 @@ import {
   getWalkAvatarFrameCount,
   getWalkAvatarFrameKey,
   getHabboFallbackUrl,
-  getHabboHeadTextureKey,
   getHabboTextureKey,
   hasCustomWalkSequence,
   hasHabboLook,
@@ -24,6 +24,7 @@ import {
   normalizeAvatarColors,
   preloadAvatarTextures,
   preloadHabboAvatarSprites,
+  toLocalHabboProxyUrl,
 } from '../avatarRenderer';
 import {
   DEFAULT_LOFT_PROPS,
@@ -62,15 +63,12 @@ import type {
 
 interface ActiveBubble {
   data: ChatMessageData;
-  container: Phaser.GameObjects.Container;
+  domEl: HTMLDivElement;
   spawnX: number;
   spawnBaseY: number;
   slotIndex: number;
   targetOffsetY: number;
   currentOffsetY: number;
-  portraitOffsetX: number;
-  portraitOffsetY: number;
-  portraitDomImg?: HTMLImageElement;
 }
 
 interface RemotePlayerEntity {
@@ -91,8 +89,8 @@ interface RemotePlayerEntity {
   actionAnimTimer: number;
   sprite: Phaser.GameObjects.Image;
   shadow: Phaser.GameObjects.Graphics;
-  nameTag: Phaser.GameObjects.Text;
-  typingBubble: Phaser.GameObjects.Container;
+  nameTag: HTMLDivElement;
+  typingBubble: HTMLDivElement;
   typingDotsTimer: number;
   domImg?: HTMLImageElement;
 }
@@ -131,6 +129,7 @@ export interface LoftRealtimeHooks {
   onFurniState?: (id: string) => void;
   onSelectFurni?: (item: PlacedFurni | null) => void;
   onSelectPlayer?: (player: RemotePlayerState | 'self' | null) => void;
+  onAvatarMenuAnchor?: (targetId: string, screenX: number, screenTopY: number) => void;
   onToast?: (message: string) => void;
 }
 
@@ -165,6 +164,7 @@ export class LoftScene extends Phaser.Scene {
   private habboFigure = '';
   private habboLoadVersion = 0;
   private habboDomImg: HTMLImageElement | null = null;
+  private avatarPortraitDataUrl = '';
   private remotePlayers = new Map<string, RemotePlayerEntity>();
   private pendingRemoteStates: RemotePlayerState[] = [];
   private placedFurni = new Map<string, PlacedFurniEntity>();
@@ -214,8 +214,13 @@ export class LoftScene extends Phaser.Scene {
   // Display objects
   private avatarSprite!: Phaser.GameObjects.Image;
   private avatarShadow!: Phaser.GameObjects.Graphics;
+  private avatarNameTag!: HTMLDivElement;
+  private hoveredPlayerTarget: RemotePlayerState | 'self' | null = null;
+  private avatarMenuTargetId: string | null = null;
+  private lastLocalWorldAnchor: { x: number; y: number } = { x: 0, y: 0 };
+  private lastPointerScreen: { x: number; y: number } | null = null;
   private propSprites: Phaser.GameObjects.Image[] = [];
-  private typingBubble!: Phaser.GameObjects.Container;
+  private typingBubble!: HTMLDivElement;
   private isTyping = false;
   private typingDotsTimer = 0;
   private activeBubbles: ActiveBubble[] = [];
@@ -294,6 +299,7 @@ export class LoftScene extends Phaser.Scene {
     buildAllAvatarAndPropTextures(this, this.avatarColors);
     initAvatarRecolorTextures(this, this.avatarColors);
     applyNearestFilterToAvatarTextures(this);
+    this.refreshAvatarPortraitDataUrl();
     this.texturesReady = true;
 
     // Disable browser context menu via Phaser mouse manager too
@@ -327,15 +333,17 @@ export class LoftScene extends Phaser.Scene {
       .image(Math.round(this.avatarX), Math.round(this.avatarY + 11), getIdleAvatarTextureKey(this.avatarFacing))
       .setScale(1)
       .setOrigin(0.5, 1);
+
+    this.avatarNameTag = this.createNameTooltipDom(this.nickname || 'You');
+
     this.syncAvatarVisual(false);
 
     // Create optional loft props (hidden unless Props mode toggled on)
     this.createLoftProps();
     this.setPropsEnabled(this.propsEnabled);
 
-    // Typing "..." indicator bubble (matches reference image!)
-    this.typingBubble = this.createTypingIndicator();
-    this.typingBubble.setVisible(false);
+    // Crisp DOM typing "..." indicator bubble
+    this.typingBubble = this.createTypingIndicatorDom();
 
     // Compute exact room bounds for camera framing
     this.computeRoomBounds();
@@ -360,7 +368,13 @@ export class LoftScene extends Phaser.Scene {
         }
       }
 
-      if (pointer.event && pointer.event.target !== this.game.canvas) return;
+      if (pointer.event && pointer.event.target !== this.game.canvas) {
+        this.lastPointerScreen = null;
+        this.refreshHoveredPlayer();
+        return;
+      }
+      this.lastPointerScreen = { x: pointer.x, y: pointer.y };
+      this.refreshHoveredPlayer();
       this.handlePointerMove(pointer);
       if (this.buildMode && this.dragAction && pointer.isDown) {
         const worldPt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
@@ -461,7 +475,11 @@ export class LoftScene extends Phaser.Scene {
     };
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => clearDrag(pointer));
     this.input.on('pointerupoutside', () => clearDrag());
-    this.input.on('gameout', () => clearDrag());
+    this.input.on('gameout', () => {
+      clearDrag();
+      this.lastPointerScreen = null;
+      this.refreshHoveredPlayer();
+    });
 
     // Keyboard WASD / Arrows (ignored while typing in chat input)
     if (this.input.keyboard) {
@@ -495,10 +513,9 @@ export class LoftScene extends Phaser.Scene {
       this.texturesReady = false;
       this.habboDomImg?.remove();
       this.habboDomImg = null;
-      for (const b of this.activeBubbles) {
-        b.portraitDomImg?.remove();
-      }
-      this.activeBubbles = [];
+      this.avatarNameTag?.remove();
+      this.typingBubble?.remove();
+      this.clearAllSpeechBubbles();
       for (const rp of this.remotePlayers.values()) {
         this.destroyRemoteEntity(rp);
       }
@@ -515,6 +532,24 @@ export class LoftScene extends Phaser.Scene {
     this.updateCameraScroll();
   }
 
+  public returnToTitle(): void {
+    this.screenState = 'title';
+    this.lastPointerScreen = null;
+    this.hoveredTile = null;
+    this.panDrag = null;
+    this.dragAction = null;
+    this.hoverGfx?.clear();
+    this.clearAllSpeechBubbles();
+    this.setTyping(false);
+    this.setBuildMode(false);
+    this.cancelFurniPlacement();
+    this.selectFurni(null);
+    this.avatarAction = '';
+    this.avatarMenuTargetId = null;
+    this.refreshHoveredPlayer();
+    this.updateCameraScroll();
+  }
+
   public setSidebarInset(px: number): void {
     const clean = Math.max(0, Math.round(px));
     if (this.sidebarInset === clean) return;
@@ -526,6 +561,7 @@ export class LoftScene extends Phaser.Scene {
     this.avatarColors = normalizeAvatarColors({ ...this.avatarColors, ...partial });
     if (this.texturesReady) {
       applyAvatarColors(this, this.avatarColors);
+      this.refreshAvatarPortraitDataUrl();
     }
     return { ...this.avatarColors };
   }
@@ -541,6 +577,7 @@ export class LoftScene extends Phaser.Scene {
   public setNickname(name: string): void {
     const clean = name.trim().slice(0, 20);
     this.nickname = clean || 'You';
+    this.setNameTooltipText(this.avatarNameTag, this.nickname);
   }
 
   public getNickname(): string {
@@ -693,12 +730,21 @@ export class LoftScene extends Phaser.Scene {
       this.realtimeHooks.onTyping?.(typing);
     }
     if (this.typingBubble) {
-      this.typingBubble.setVisible(typing && this.screenState === 'playing');
+      this.typingBubble.classList.toggle('visible', typing && this.screenState === 'playing');
     }
   }
 
   public setPaused(paused: boolean): void {
     this.paused = paused;
+  }
+
+  public setAvatarMenuTarget(targetId: string | null): void {
+    if (this.avatarMenuTargetId === targetId) return;
+    this.avatarMenuTargetId = targetId;
+    this.refreshHoveredPlayer();
+    if (targetId) {
+      this.emitAvatarMenuAnchor();
+    }
   }
 
   public setBuildMode(enabled: boolean): void {
@@ -928,8 +974,11 @@ export class LoftScene extends Phaser.Scene {
       durationMs: 0,
     };
 
-    const spawnX = Math.round(this.avatarX);
-    const spawnBaseY = Math.round(this.avatarY - 102);
+    const spawnX = Math.round(this.avatarSprite?.x ?? this.avatarX);
+    const spawnBaseY = Math.round(
+      (this.avatarSprite?.y ?? this.avatarY + 11) -
+        this.getAvatarTopOffset(this.avatarSprite, this.habboDomImg)
+    );
     this.pushChatBubble(data, spawnX, spawnBaseY, this.getLocalLook());
     this.realtimeHooks.onChat?.(text, clientMsgId, mode, whisperTo?.id);
     this.onChatCallback?.(data);
@@ -950,20 +999,18 @@ export class LoftScene extends Phaser.Scene {
       b.targetOffsetY -= rowStep;
     }
 
-    const { container, portraitOffsetX, portraitOffsetY, portraitDomImg } =
-      this.createSpeechBubbleObject(data, spawnX, spawnBaseY, look);
-    this.activeBubbles.push({
+    const domEl = this.createSpeechBubbleDom(data, look);
+    const bubble: ActiveBubble = {
       data,
-      container,
+      domEl,
       spawnX,
       spawnBaseY,
       slotIndex: 0,
       targetOffsetY: 0,
       currentOffsetY: 6,
-      portraitOffsetX,
-      portraitOffsetY,
-      portraitDomImg,
-    });
+    };
+    this.positionSpeechBubble(bubble);
+    this.activeBubbles.push(bubble);
   }
 
   // --- Real-Time Multiplayer, Room Switching, Furni & Rights Methods ---
@@ -988,16 +1035,13 @@ export class LoftScene extends Phaser.Scene {
       // Clear previous room's speech bubbles, camera pan & selection
       this.cameraPanX = 0;
       this.cameraPanY = 0;
-      for (const b of this.activeBubbles) {
-        b.portraitDomImg?.remove();
-        b.container.destroy();
-      }
-      this.activeBubbles = [];
+      this.clearAllSpeechBubbles();
       this.selectFurni(null);
       this.cancelFurniPlacement();
       this.path = [];
       this.segmentTarget = null;
       this.avatarAction = '';
+      this.avatarMenuTargetId = null;
     }
 
     // Sync authoritative floor tiles
@@ -1338,17 +1382,53 @@ export class LoftScene extends Phaser.Scene {
   }
 
   private findPlayerAtWorldPoint(wx: number, wy: number): RemotePlayerState | 'self' | null {
-    // Check remote players front-to-back
-    const candidates = Array.from(this.remotePlayers.values()).sort((a, b) => b.y - a.y);
-    for (const rp of candidates) {
-      if (Math.abs(wx - rp.x) <= 20 && wy >= rp.y - 88 && wy <= rp.y + 14) {
-        return rp.state;
+    const candidates: Array<{ y: number; x: number; target: RemotePlayerState | 'self' }> = [];
+    for (const rp of this.remotePlayers.values()) {
+      candidates.push({ x: rp.x, y: rp.y, target: rp.state });
+    }
+    candidates.push({ x: this.avatarX, y: this.avatarY, target: 'self' });
+    candidates.sort((a, b) => b.y - a.y);
+
+    for (const c of candidates) {
+      if (Math.abs(wx - c.x) <= 22 && wy >= c.y - 128 && wy <= c.y + 14) {
+        return c.target;
       }
     }
-    if (Math.abs(wx - this.avatarX) <= 20 && wy >= this.avatarY - 88 && wy <= this.avatarY + 14) {
-      return 'self';
-    }
     return null;
+  }
+
+  private refreshHoveredPlayer(): void {
+    if (
+      this.screenState !== 'playing' ||
+      this.paused ||
+      this.buildMode ||
+      this.furniDraft !== null ||
+      this.panDrag?.active ||
+      !this.lastPointerScreen
+    ) {
+      this.hoveredPlayerTarget = null;
+    } else {
+      const worldPt = this.cameras.main.getWorldPoint(
+        this.lastPointerScreen.x,
+        this.lastPointerScreen.y
+      );
+      this.hoveredPlayerTarget = this.findPlayerAtWorldPoint(worldPt.x, worldPt.y);
+    }
+
+    this.avatarNameTag?.classList.toggle(
+      'visible',
+      this.hoveredPlayerTarget === 'self' && this.avatarMenuTargetId !== 'self'
+    );
+    const hoveredRemoteId =
+      this.hoveredPlayerTarget && this.hoveredPlayerTarget !== 'self'
+        ? this.hoveredPlayerTarget.id
+        : null;
+    for (const rp of this.remotePlayers.values()) {
+      rp.nameTag.classList.toggle(
+        'visible',
+        hoveredRemoteId === rp.state.id && this.avatarMenuTargetId !== rp.state.id
+      );
+    }
   }
 
   public getRemotePlayers(): RemotePlayerState[] {
@@ -1369,7 +1449,7 @@ export class LoftScene extends Phaser.Scene {
         existing.state.habboUsername !== player.habboUsername ||
         existing.state.habboFigure !== player.habboFigure;
       existing.state = { ...player };
-      existing.nameTag.setText(player.nickname || 'Guest');
+      this.setNameTooltipText(existing.nameTag, player.nickname || 'Guest');
       if (lookChanged) {
         this.preloadRemoteLook(existing);
       }
@@ -1389,20 +1469,10 @@ export class LoftScene extends Phaser.Scene {
       .setScale(1)
       .setOrigin(0.5, 1);
 
-    const nameTag = this.add
-      .text(Math.round(worldPos.x), Math.round(worldPos.y + 15), player.nickname || 'Guest', {
-        fontFamily: 'Verdana, Tahoma, sans-serif',
-        fontSize: '10px',
-        fontStyle: 'bold',
-        color: '#f0f1f4',
-        backgroundColor: 'rgba(18, 19, 23, 0.78)',
-        padding: { x: 5, y: 3 },
-      })
-      .setOrigin(0.5, 0)
-      .setDepth(4200);
+    const nameTag = this.createNameTooltipDom(player.nickname || 'Guest');
 
-    const typingBubble = this.createTypingIndicator();
-    typingBubble.setVisible(Boolean(player.typing));
+    const typingBubble = this.createTypingIndicatorDom();
+    typingBubble.classList.toggle('visible', Boolean(player.typing) && this.screenState === 'playing');
 
     const entity: RemotePlayerEntity = {
       state: { ...player },
@@ -1470,6 +1540,9 @@ export class LoftScene extends Phaser.Scene {
 
   public removeRemotePlayer(id: string): void {
     this.pendingRemoteStates = this.pendingRemoteStates.filter((p) => p.id !== id);
+    if (this.avatarMenuTargetId === id) {
+      this.avatarMenuTargetId = null;
+    }
     const entity = this.remotePlayers.get(id);
     if (!entity) return;
     this.destroyRemoteEntity(entity);
@@ -1480,8 +1553,8 @@ export class LoftScene extends Phaser.Scene {
     entity.domImg?.remove();
     entity.sprite.destroy();
     entity.shadow.destroy();
-    entity.nameTag.destroy();
-    entity.typingBubble.destroy();
+    entity.nameTag.remove();
+    entity.typingBubble.remove();
   }
 
   public moveRemotePlayer(id: string, targetCol: number, targetRow: number, facing: FacingDir): void {
@@ -1528,7 +1601,7 @@ export class LoftScene extends Phaser.Scene {
     const entity = this.remotePlayers.get(id);
     if (!entity) return;
     entity.state.typing = typing;
-    entity.typingBubble.setVisible(typing && this.screenState === 'playing');
+    entity.typingBubble.classList.toggle('visible', typing && this.screenState === 'playing');
   }
 
   public setRemotePlayerAction(id: string, action: AvatarAction): void {
@@ -1564,7 +1637,7 @@ export class LoftScene extends Phaser.Scene {
     const entity = msg.senderId ? this.remotePlayers.get(msg.senderId) : undefined;
     if (entity) {
       entity.state.typing = false;
-      entity.typingBubble.setVisible(false);
+      entity.typingBubble.classList.remove('visible');
       const look: HabboLookRef = {
         username: msg.habboUsername || entity.state.habboUsername || undefined,
         figure: msg.habboFigure || entity.state.habboFigure || undefined,
@@ -1573,7 +1646,11 @@ export class LoftScene extends Phaser.Scene {
         void preloadHabboAvatarSprites(this, look, entity.facing);
       }
       if (this.texturesReady) {
-        this.pushChatBubble(msg, Math.round(entity.x), Math.round(entity.y - 102), look);
+        const bubbleX = Math.round(entity.sprite.x || entity.x);
+        const bubbleBaseY = Math.round(
+          (entity.sprite.y || entity.y + 11) - this.getAvatarTopOffset(entity.sprite, entity.domImg)
+        );
+        this.pushChatBubble(msg, bubbleX, bubbleBaseY, look);
       }
     }
     this.onChatCallback?.(msg);
@@ -1623,6 +1700,7 @@ export class LoftScene extends Phaser.Scene {
     this.updateDirectionalInputs(clampedDt);
     this.updateAvatarMovement(clampedDt);
     this.updateRemotePlayers(clampedDt);
+    this.refreshHoveredPlayer();
     this.updateDestinationMarker(clampedDt);
     this.updateTypingIndicator(clampedDt);
     this.updateSpeechBubbles(clampedDt);
@@ -1917,153 +1995,184 @@ export class LoftScene extends Phaser.Scene {
     }
   }
 
-  private createTypingIndicator(): Phaser.GameObjects.Container {
-    const container = this.add.container(0, 0).setDepth(5000);
-    const gfx = this.add.graphics();
-    // Compact white retro oval bubble with tiny tail pointing down-left toward avatar head
-    gfx.fillStyle(0xffffff, 1);
-    gfx.lineStyle(1.5, 0x2a2b30, 1);
-    gfx.fillRoundedRect(-11, -7, 22, 14, 6);
-    gfx.strokeRoundedRect(-11, -7, 22, 14, 6);
-    // Tail notch
-    gfx.fillStyle(0xffffff, 1);
-    gfx.fillTriangle(-7, 6, -2, 6, -8, 10);
-    gfx.lineStyle(1.5, 0x2a2b30, 1);
-    gfx.lineBetween(-7, 6, -8, 10);
-    gfx.lineBetween(-8, 10, -2, 6);
+  private createNameTooltipDom(label: string): HTMLDivElement {
+    const el = document.createElement('div');
+    el.className = 'habbo-name-tooltip';
 
-    const dots = this.add
-      .text(0, -1, '...', {
-        fontFamily: 'Silkscreen, monospace',
-        fontSize: '9px',
-        color: '#1b1c20',
-        fontStyle: 'bold',
-      })
-      .setOrigin(0.5, 0.5);
+    const textSpan = document.createElement('span');
+    textSpan.className = 'habbo-name-tooltip-text';
+    textSpan.textContent = label;
 
-    container.add([gfx, dots]);
-    container.setData('dots', dots);
-    return container;
+    const tip = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    tip.setAttribute('class', 'habbo-name-tooltip-tip');
+    tip.setAttribute('viewBox', '0 0 10 6');
+    tip.innerHTML =
+      '<polygon points="0,0 10,0 5,5" fill="#12141a"/><polyline points="0.5,0 5,5 9.5,0" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1" stroke-linejoin="round"/>';
+
+    el.append(textSpan, tip);
+    el.dataset.z = '10';
+    const layer = document.getElementById('room-labels-layer') ?? document.body;
+    layer.appendChild(el);
+    return el;
   }
 
-  private createSpeechBubbleObject(
-    data: ChatMessageData,
-    spawnX: number,
-    spawnBaseY: number,
-    look: HabboLookRef
-  ): {
-    container: Phaser.GameObjects.Container;
-    portraitOffsetX: number;
-    portraitOffsetY: number;
-    portraitDomImg?: HTMLImageElement;
-  } {
-    const container = this.add.container(spawnX, spawnBaseY).setDepth(5200);
+  private setNameTooltipText(el: HTMLDivElement | undefined, text: string): void {
+    if (!el) return;
+    const span = el.querySelector('.habbo-name-tooltip-text');
+    if (span) {
+      span.textContent = text;
+    } else {
+      el.textContent = text;
+    }
+  }
+
+  private createTypingIndicatorDom(): HTMLDivElement {
+    const el = document.createElement('div');
+    el.className = 'habbo-typing-bubble';
+
+    const dots = document.createElement('span');
+    dots.className = 'habbo-typing-dots';
+    dots.textContent = '...';
+
+    const tail = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    tail.setAttribute('class', 'habbo-typing-bubble-tail');
+    tail.setAttribute('viewBox', '0 0 8 5');
+    tail.innerHTML =
+      '<polygon points="1,0 7,0 2,4.5" fill="#ffffff"/><polyline points="1,0 2,4.5 7,0" fill="none" stroke="#2a2b30" stroke-width="1.3" stroke-linejoin="round"/>';
+
+    el.append(dots, tail);
+    const layer = document.getElementById('room-labels-layer') ?? document.body;
+    layer.appendChild(el);
+    return el;
+  }
+
+  private worldToScreen(worldX: number, worldY: number): { x: number; y: number; zoom: number } {
+    const cam = this.cameras.main;
+    const zoom = cam?.zoom || 1;
+    const screenX = (worldX - (cam?.scrollX ?? 0)) * zoom + ((cam?.width ?? 0) * (1 - zoom)) / 2;
+    const screenY = (worldY - (cam?.scrollY ?? 0)) * zoom + ((cam?.height ?? 0) * (1 - zoom)) / 2;
+    return { x: Math.round(screenX), y: Math.round(screenY), zoom };
+  }
+
+  private positionNameTooltip(el: HTMLDivElement | undefined, worldX: number, worldTopY: number): void {
+    if (!el) return;
+    const pt = this.worldToScreen(worldX, worldTopY);
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    el.style.left = `${Math.round(pt.x - w / 2)}px`;
+    el.style.top = `${Math.round(pt.y - h - 5)}px`;
+  }
+
+  private positionTypingBubble(el: HTMLDivElement | undefined, worldX: number, worldY: number): void {
+    if (!el) return;
+    const pt = this.worldToScreen(worldX, worldY);
+    const h = el.offsetHeight;
+    el.style.left = `${Math.round(pt.x)}px`;
+    el.style.top = `${Math.round(pt.y - h)}px`;
+  }
+
+  private emitAvatarMenuAnchor(): void {
+    if (!this.texturesReady || this.screenState !== 'playing') return;
+    const targetId = this.avatarMenuTargetId;
+    if (!targetId) return;
+    if (targetId === 'self') {
+      const pt = this.worldToScreen(this.lastLocalWorldAnchor.x, this.lastLocalWorldAnchor.y);
+      this.realtimeHooks.onAvatarMenuAnchor?.('self', pt.x, pt.y);
+      return;
+    }
+    const entity = this.remotePlayers.get(targetId);
+    if (!entity) return;
+    const topOffset = this.getAvatarTopOffset(entity.sprite, entity.domImg);
+    const pt = this.worldToScreen(Math.round(entity.sprite.x), Math.round(entity.sprite.y - topOffset));
+    this.realtimeHooks.onAvatarMenuAnchor?.(targetId, pt.x, pt.y);
+  }
+
+  private refreshAvatarPortraitDataUrl(): void {
+    try {
+      const tex = this.textures.get('avatar_portrait');
+      const src = tex?.getSourceImage() as HTMLCanvasElement | HTMLImageElement | undefined;
+      if (src && 'toDataURL' in src && typeof src.toDataURL === 'function') {
+        this.avatarPortraitDataUrl = src.toDataURL('image/png');
+      }
+    } catch {
+      // Ignore canvas readback errors
+    }
+  }
+
+  private getAvatarTopOffset(
+    sprite?: Phaser.GameObjects.Image,
+    domImg?: HTMLImageElement | null
+  ): number {
+    const texH = sprite && sprite.visible ? sprite.displayHeight : 0;
+    const domH = domImg && domImg.style.display !== 'none' ? domImg.naturalHeight || 110 : 0;
+    const h = Math.max(texH, domH, 110);
+    return h > 110 ? Math.round(h - 2) : 102;
+  }
+
+  private clearAllSpeechBubbles(): void {
+    for (const b of this.activeBubbles) {
+      b.domEl.remove();
+    }
+    this.activeBubbles = [];
+    this.bubbleFloatTimer = 0;
+  }
+
+  private createSpeechBubbleDom(data: ChatMessageData, look: HabboLookRef): HTMLDivElement {
     const isShout = data.mode === 'shout';
     const isWhisper = data.mode === 'whisper';
 
-    const senderPrefix = isWhisper && data.whisperTo
-      ? `${data.sender} (whisper to ${data.whisperTo}): `
-      : `${data.sender}: `;
-    const senderText = this.add.text(0, 0, senderPrefix, {
-      fontFamily: 'Verdana, Tahoma, sans-serif',
-      fontSize: '11px',
-      fontStyle: isWhisper ? 'bold italic' : 'bold',
-      color: isWhisper ? '#484b56' : '#151619',
-      padding: { top: 4, bottom: 4, left: 0, right: 0 },
-    });
-    const bodyText = this.add.text(senderText.width, 0, data.text, {
-      fontFamily: 'Verdana, Tahoma, sans-serif',
-      fontSize: '11px',
-      fontStyle: isShout ? 'bold' : isWhisper ? 'italic' : 'normal',
-      color: isWhisper ? '#4e5260' : '#202126',
-      padding: { top: 4, bottom: 4, left: 0, right: 2 },
-    });
+    const el = document.createElement('div');
+    el.className = `habbo-speech-bubble${isShout ? ' shout' : isWhisper ? ' whisper' : ''}`;
 
-    const portraitBoxW = 28;
-    const padR = 8;
-    const contentW = senderText.width + bodyText.width;
-    const bubbleW = Math.round(Math.max(78, portraitBoxW + 8 + contentW + padR));
-    const bubbleH = 30;
-
-    const leftX = Math.round(-bubbleW / 2);
-    const topY = -bubbleH;
-
-    const bgColor = isWhisper ? 0xd9dbe2 : isShout ? 0xf6f3de : 0xe8e9ec;
-    const portraitBg = isWhisper ? 0xc6c9d2 : isShout ? 0xe5e0bd : 0xd2d4da;
-    const borderCol = isShout ? 0x262312 : isWhisper ? 0x6f7382 : 0x3b3b3b;
-
-    const bg = this.add.graphics();
-    // Slim retro pixel speech bubble proportioned to the 27x30 portrait
-    bg.fillStyle(bgColor, 1);
-    bg.fillRoundedRect(leftX, topY, bubbleW, bubbleH, 4);
-    // Flush left portrait panel
-    bg.fillStyle(portraitBg, 1);
-    bg.fillRoundedRect(leftX + 1, topY + 1, portraitBoxW, bubbleH - 2, 3);
-    bg.lineStyle(1, 0x9ea1aa, 1);
-    bg.lineBetween(leftX + portraitBoxW + 1, topY + 1, leftX + portraitBoxW + 1, topY + bubbleH - 1);
-
-    // Outer crisp dark border
-    bg.lineStyle(isShout ? 2 : 1.5, borderCol, 1);
-    bg.strokeRoundedRect(leftX, topY, bubbleW, bubbleH, 4);
-
-    // Downward pointer triangle centered at bottom
-    bg.fillStyle(bgColor, 1);
-    bg.fillTriangle(-4, -1, 4, -1, 0, 4);
-    bg.lineStyle(isShout ? 2 : 1.5, borderCol, 1);
-    bg.lineBetween(-4, 0, 0, 4);
-    bg.lineBetween(0, 4, 4, 0);
-
-    // Avatar portrait icon on the left side (uses Habbo headonly=1 size=m at 27x30px when Habbo look is active)
-    const portraitOffsetX = Math.round(leftX + 1 + portraitBoxW / 2);
-    const portraitOffsetY = Math.round(topY + bubbleH / 2);
-    let portraitKey = 'avatar_portrait';
-    let portraitDomImg: HTMLImageElement | undefined;
-
+    const portraitWrap = document.createElement('div');
+    portraitWrap.className = 'habbo-bubble-portrait';
+    const img = document.createElement('img');
+    img.alt = '';
     if (hasHabboLook(look)) {
-      const headKey = getHabboHeadTextureKey(look);
-      if (this.textures.exists(headKey)) {
-        portraitKey = headKey;
-      } else {
-        const fallbackUrl = getHabboFallbackUrl(headKey);
-        if (fallbackUrl) {
-          const img = document.createElement('img');
-          img.src = fallbackUrl;
-          img.alt = `${data.sender} head`;
-          img.style.position = 'fixed';
-          img.style.pointerEvents = 'none';
-          img.style.zIndex = '6';
-          img.style.transform = 'translate(-50%, -50%)';
-          img.style.width = '27px';
-          img.style.height = '30px';
-          img.style.objectFit = 'contain';
-          document.getElementById('game-container')?.appendChild(img);
-          portraitDomImg = img;
-        }
-      }
+      img.src = toLocalHabboProxyUrl(buildHabboHeadUrl(look));
+    } else if (this.avatarPortraitDataUrl) {
+      img.src = this.avatarPortraitDataUrl;
     }
+    portraitWrap.appendChild(img);
 
-    const portrait = this.add
-      .image(portraitOffsetX, portraitOffsetY, portraitKey)
-      .setOrigin(0.5, 0.5);
+    const body = document.createElement('div');
+    body.className = 'habbo-bubble-body';
+    const senderSpan = document.createElement('span');
+    senderSpan.className = 'habbo-bubble-sender';
+    senderSpan.textContent =
+      isWhisper && data.whisperTo
+        ? `${data.sender} (whisper to ${data.whisperTo}):`
+        : `${data.sender}:`;
 
-    if (portraitKey !== 'avatar_portrait') {
-      portrait.setDisplaySize(27, 30);
-    } else {
-      portrait.setScale(1);
-    }
+    const textSpan = document.createElement('span');
+    textSpan.className = 'habbo-bubble-text';
+    textSpan.textContent = data.text;
+    body.append(senderSpan, textSpan);
 
-    if (portraitDomImg) {
-      portrait.setVisible(false);
-    }
+    const fillHex = isWhisper ? '#d9dbe2' : isShout ? '#f6f3de' : '#e8e9ec';
+    const strokeHex = isWhisper ? '#6f7382' : isShout ? '#262312' : '#3b3b3b';
+    const strokeW = isShout ? '1.5' : '1';
+    const tail = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    tail.setAttribute('class', 'habbo-bubble-tail');
+    tail.setAttribute('viewBox', '0 0 10 6');
+    tail.innerHTML = `<polygon points="0,0 10,0 5,5" fill="${fillHex}"/><polyline points="0.5,0 5,5 9.5,0" fill="none" stroke="${strokeHex}" stroke-width="${strokeW}" stroke-linejoin="round"/>`;
 
-    const textStartX = Math.round(leftX + portraitBoxW + 8);
-    const textH = Math.max(senderText.height, bodyText.height);
-    const textY = Math.round(topY + (bubbleH - textH) / 2);
-    senderText.setPosition(textStartX, textY);
-    bodyText.setPosition(Math.round(textStartX + senderText.width), textY);
+    el.append(portraitWrap, body, tail);
 
-    container.add([bg, portrait, senderText, bodyText]);
-    return { container, portraitOffsetX, portraitOffsetY, portraitDomImg };
+    const layer = document.getElementById('chat-bubbles-layer') ?? document.body;
+    layer.appendChild(el);
+    return el;
+  }
+
+  private positionSpeechBubble(b: ActiveBubble): number {
+    const pt = this.worldToScreen(b.spawnX, Math.round(b.spawnBaseY + b.currentOffsetY));
+    const w = b.domEl.offsetWidth;
+    const h = b.domEl.offsetHeight;
+    const left = Math.round(pt.x - w / 2);
+    const top = Math.round(pt.y - h);
+    b.domEl.style.left = `${left}px`;
+    b.domEl.style.top = `${top}px`;
+    return pt.y;
   }
 
   private computeRoomBounds(): void {
@@ -2140,6 +2249,13 @@ export class LoftScene extends Phaser.Scene {
       Math.round(clampedX - (viewW / 2 + sidebarOffset)),
       Math.round(clampedY - viewH / 2)
     );
+
+    if (this.texturesReady) {
+      for (const b of this.activeBubbles) {
+        this.positionSpeechBubble(b);
+      }
+      this.emitAvatarMenuAnchor();
+    }
   }
 
   private handleSceneClick(pointer: Phaser.Input.Pointer, button: number): void {
@@ -2579,35 +2695,51 @@ export class LoftScene extends Phaser.Scene {
     action: AvatarAction,
     isMoving: boolean,
     danceTimer: number,
-    actionAnimTimer: number
-  ): { dx: number; dy: number } {
-    if (isMoving) return { dx: 0, dy: 0 };
+    actionAnimTimer: number,
+    facing: FacingDir
+  ): { dx: number; dy: number; walkFrame: number | null } {
+    if (isMoving) return { dx: 0, dy: 0, walkFrame: null };
     if (action === 'wav') {
       const f = Math.floor(actionAnimTimer / 0.18) % 2;
-      return { dx: f === 1 ? 1 : 0, dy: f === 1 ? -1 : 0 };
+      return { dx: f === 1 ? 1 : 0, dy: f === 1 ? -1 : 0, walkFrame: null };
     }
     if (action === 'dance') {
+      const stepCount = getWalkAvatarFrameCount(facing);
+      const frame = Math.floor(danceTimer / 0.15) % stepCount;
       return {
-        dx: Math.round(Math.sin(danceTimer * 5.5) * 1.5),
-        dy: Math.round(Math.abs(Math.sin(danceTimer * 8)) * -2),
+        dx: Math.round(Math.sin(danceTimer * Math.PI * 1.5) * 1.2),
+        dy: Math.round(-Math.abs(Math.sin(danceTimer * Math.PI * 3)) * 1.5),
+        walkFrame: frame,
       };
     }
     if (action === 'dance2') {
-      return { dx: 0, dy: Math.round(Math.sin(danceTimer * 12) * -4) };
+      const stepCount = getWalkAvatarFrameCount(facing);
+      const frame = Math.floor(danceTimer / 0.14) % stepCount;
+      return {
+        dx: 0,
+        dy: Math.round(1 - Math.pow(Math.abs(Math.sin(danceTimer * Math.PI * 2.4)), 0.8) * 5.5),
+        walkFrame: frame,
+      };
     }
     if (action === 'dance3') {
+      const stepCount = getWalkAvatarFrameCount(facing);
+      const frame = Math.floor(danceTimer / 0.145) % stepCount;
       return {
-        dx: Math.round(Math.sin(danceTimer * 6) * 3),
-        dy: Math.round(Math.max(0, Math.cos(danceTimer * 12)) * 2),
+        dx: Math.round(Math.sin(danceTimer * Math.PI * 1.8) * 3),
+        dy: Math.round((1 - Math.cos(danceTimer * Math.PI * 3.6)) * 1.0),
+        walkFrame: frame,
       };
     }
     if (action === 'dance4') {
+      const stepCount = getWalkAvatarFrameCount(facing);
+      const frame = Math.floor(danceTimer / 0.135) % stepCount;
       return {
-        dx: Math.round(Math.sin(danceTimer * 7) * 5),
-        dy: Math.round(Math.abs(Math.sin(danceTimer * 14)) * -2),
+        dx: Math.round(Math.sin(danceTimer * Math.PI * 1.7) * 4.5),
+        dy: Math.round(-Math.abs(Math.sin(danceTimer * Math.PI * 3.4)) * 2.5),
+        walkFrame: frame,
       };
     }
-    return { dx: 0, dy: 0 };
+    return { dx: 0, dy: 0, walkFrame: null };
   }
 
   private resolveHabboFrameAndOffset(
@@ -2712,6 +2844,7 @@ export class LoftScene extends Phaser.Scene {
         this.avatarSprite.setOrigin(0.5, 1);
         this.avatarSprite.setPosition(worldX, worldY);
       } else {
+        this.avatarSprite.setPosition(worldX, worldY);
         const fallbackUrl = getHabboFallbackUrl(primaryKey) ?? getHabboFallbackUrl(fallbackKey);
         if (fallbackUrl) {
           this.avatarSprite.setVisible(false);
@@ -2743,6 +2876,13 @@ export class LoftScene extends Phaser.Scene {
         this.avatarShadow.setPosition(Math.round(this.avatarX + dx * 0.5), Math.round(this.avatarY + 2));
         this.avatarShadow.setVisible(true);
       }
+      const topOffset = this.getAvatarTopOffset(this.avatarSprite, this.habboDomImg);
+      const anchorTopY = Math.round(worldY - topOffset);
+      this.lastLocalWorldAnchor = { x: worldX, y: anchorTopY };
+      this.positionNameTooltip(this.avatarNameTag, worldX, anchorTopY);
+      if (this.avatarMenuTargetId === 'self') {
+        this.emitAvatarMenuAnchor();
+      }
 
       this.updateAvatarDepth();
       if (isMoving && (this.scale.width < this.roomWorldW || this.scale.height < this.roomWorldH + 108)) {
@@ -2756,27 +2896,29 @@ export class LoftScene extends Phaser.Scene {
     }
     this.avatarSprite.setVisible(true);
     const customSeq = hasCustomWalkSequence(this.avatarFacing);
-    const texKey = isMoving
-      ? getWalkAvatarFrameKey(this.avatarFacing, this.walkFrame)
-      : getIdleAvatarTextureKey(this.avatarFacing);
-    const stepLift = isMoving && !customSeq && this.walkFrame % 2 === 0 ? -1 : 0;
-    const poseOffset = !isMoving
-      ? this.getSeatOrFloorPoseOffset(this.avatarCol, this.avatarRow, this.avatarAction, false)
-      : 0;
     const motion = this.getFallbackActionMotion(
       this.avatarAction,
       isMoving,
       this.danceTimer,
-      this.actionAnimTimer
+      this.actionAnimTimer,
+      this.avatarFacing
     );
+    const texKey = isMoving
+      ? getWalkAvatarFrameKey(this.avatarFacing, this.walkFrame)
+      : motion.walkFrame !== null
+        ? getWalkAvatarFrameKey(this.avatarFacing, motion.walkFrame)
+        : getIdleAvatarTextureKey(this.avatarFacing);
+    const stepLift = isMoving && !customSeq && this.walkFrame % 2 === 0 ? -1 : 0;
+    const poseOffset = !isMoving
+      ? this.getSeatOrFloorPoseOffset(this.avatarCol, this.avatarRow, this.avatarAction, false)
+      : 0;
 
+    const finalX = Math.round(this.avatarX) + motion.dx;
+    const finalY = Math.round(this.avatarY + 11) + stepLift + poseOffset + motion.dy;
     this.avatarSprite.setTexture(texKey);
     this.avatarSprite.setScale(1);
     this.avatarSprite.setOrigin(0.5, 1);
-    this.avatarSprite.setPosition(
-      Math.round(this.avatarX) + motion.dx,
-      Math.round(this.avatarY + 11) + stepLift + poseOffset + motion.dy
-    );
+    this.avatarSprite.setPosition(finalX, finalY);
 
     if (this.avatarShadow) {
       this.avatarShadow.setPosition(
@@ -2784,6 +2926,13 @@ export class LoftScene extends Phaser.Scene {
         Math.round(this.avatarY + 2)
       );
       this.avatarShadow.setVisible(true);
+    }
+    const topOffset = this.getAvatarTopOffset(this.avatarSprite, this.habboDomImg);
+    const anchorTopY = Math.round(finalY - topOffset);
+    this.lastLocalWorldAnchor = { x: finalX, y: anchorTopY };
+    this.positionNameTooltip(this.avatarNameTag, finalX, anchorTopY);
+    if (this.avatarMenuTargetId === 'self') {
+      this.emitAvatarMenuAnchor();
     }
 
     this.updateAvatarDepth();
@@ -2878,14 +3027,14 @@ export class LoftScene extends Phaser.Scene {
       this.syncRemoteAvatarVisual(entity, isMoving);
 
       if (entity.state.typing && this.screenState === 'playing') {
-        entity.typingBubble.setVisible(true);
+        entity.typingBubble.classList.add('visible');
         entity.typingDotsTimer += dt;
         const dotCount = (Math.floor(entity.typingDotsTimer * 2.5) % 3) + 1;
-        const dotsText = entity.typingBubble.getData('dots') as Phaser.GameObjects.Text | undefined;
-        dotsText?.setText('.'.repeat(dotCount));
-        entity.typingBubble.setPosition(Math.round(entity.x + 22), Math.round(entity.y - 82));
+        const dotsEl = entity.typingBubble.querySelector('.habbo-typing-dots');
+        if (dotsEl) dotsEl.textContent = '.'.repeat(dotCount);
+        this.positionTypingBubble(entity.typingBubble, Math.round(entity.x + 12), Math.round(entity.y - 78));
       } else {
-        entity.typingBubble.setVisible(false);
+        entity.typingBubble.classList.remove('visible');
       }
     }
   }
@@ -2928,6 +3077,7 @@ export class LoftScene extends Phaser.Scene {
         entity.sprite.setOrigin(0.5, 1);
         entity.sprite.setPosition(worldX, worldY);
       } else {
+        entity.sprite.setPosition(worldX, worldY);
         const fallbackUrl = getHabboFallbackUrl(primaryKey) ?? getHabboFallbackUrl(fallbackKey);
         if (fallbackUrl) {
           entity.sprite.setVisible(false);
@@ -2964,19 +3114,22 @@ export class LoftScene extends Phaser.Scene {
       if (entity.domImg) entity.domImg.style.display = 'none';
       entity.sprite.setVisible(true);
       const customSeq = hasCustomWalkSequence(entity.facing);
-      const texKey = isMoving
-        ? getWalkAvatarFrameKey(entity.facing, entity.walkFrame)
-        : getIdleAvatarTextureKey(entity.facing);
-      const stepLift = isMoving && !customSeq && entity.walkFrame % 2 === 0 ? -1 : 0;
-      const poseOffset = !isMoving
-        ? this.getSeatOrFloorPoseOffset(entity.col, entity.row, entity.action, false)
-        : 0;
       const motion = this.getFallbackActionMotion(
         entity.action,
         isMoving,
         entity.danceTimer,
-        entity.actionAnimTimer
+        entity.actionAnimTimer,
+        entity.facing
       );
+      const texKey = isMoving
+        ? getWalkAvatarFrameKey(entity.facing, entity.walkFrame)
+        : motion.walkFrame !== null
+          ? getWalkAvatarFrameKey(entity.facing, motion.walkFrame)
+          : getIdleAvatarTextureKey(entity.facing);
+      const stepLift = isMoving && !customSeq && entity.walkFrame % 2 === 0 ? -1 : 0;
+      const poseOffset = !isMoving
+        ? this.getSeatOrFloorPoseOffset(entity.col, entity.row, entity.action, false)
+        : 0;
       shadowDx = motion.dx;
       entity.sprite.setTexture(texKey);
       entity.sprite.setScale(1);
@@ -2991,8 +3144,16 @@ export class LoftScene extends Phaser.Scene {
     entity.sprite.setDepth(depth);
     entity.shadow.setDepth(depth - 3);
     entity.shadow.setPosition(Math.round(entity.x + shadowDx * 0.5), Math.round(entity.y + 2));
-    entity.nameTag.setPosition(Math.round(entity.x), Math.round(entity.y + 15));
-    entity.nameTag.setDepth(4200);
+    const topOffset = this.getAvatarTopOffset(entity.sprite, entity.domImg);
+    const anchorTopY = Math.round(entity.sprite.y - topOffset);
+    this.positionNameTooltip(
+      entity.nameTag,
+      Math.round(entity.sprite.x),
+      anchorTopY
+    );
+    if (this.avatarMenuTargetId === entity.state.id) {
+      this.emitAvatarMenuAnchor();
+    }
   }
 
   private updateAvatarDepth(): void {
@@ -3023,18 +3184,17 @@ export class LoftScene extends Phaser.Scene {
   private updateTypingIndicator(dt: number): void {
     if (!this.typingBubble) return;
     if (!this.isTyping || this.screenState !== 'playing') {
-      this.typingBubble.setVisible(false);
+      this.typingBubble.classList.remove('visible');
       return;
     }
 
-    this.typingBubble.setVisible(true);
+    this.typingBubble.classList.add('visible');
     this.typingDotsTimer += dt;
     const dotCount = (Math.floor(this.typingDotsTimer * 2.5) % 3) + 1;
-    const dotsText = this.typingBubble.getData('dots') as Phaser.GameObjects.Text | undefined;
-    dotsText?.setText('.'.repeat(dotCount));
+    const dotsEl = this.typingBubble.querySelector('.habbo-typing-dots');
+    if (dotsEl) dotsEl.textContent = '.'.repeat(dotCount);
 
-    // Positioned to the upper-right of the avatar's head, matching the reference image!
-    this.typingBubble.setPosition(Math.round(this.avatarX + 22), Math.round(this.avatarY - 82));
+    this.positionTypingBubble(this.typingBubble, Math.round(this.avatarX + 12), Math.round(this.avatarY - 78));
   }
 
   private updateSpeechBubbles(dt: number): void {
@@ -3055,37 +3215,16 @@ export class LoftScene extends Phaser.Scene {
       }
     }
 
-    const cam = this.cameras.main;
-    const zoom = cam.zoom || 1;
-
     for (let i = this.activeBubbles.length - 1; i >= 0; i--) {
       const b = this.activeBubbles[i];
 
       // Smooth relaxed upward float to stack slot
       b.currentOffsetY = Phaser.Math.Linear(b.currentOffsetY, b.targetOffsetY, Math.min(1, dt * 4.5));
-      const bubbleX = b.spawnX;
-      const bubbleY = Math.round(b.spawnBaseY + b.currentOffsetY);
-      b.container.setPosition(bubbleX, bubbleY);
-      b.container.setAlpha(1);
+      const screenBottomY = this.positionSpeechBubble(b);
 
-      const screenBottomY = (bubbleY - cam.scrollY) * zoom + (cam.height * (1 - zoom)) / 2;
       if (screenBottomY < -14) {
-        b.portraitDomImg?.remove();
-        b.container.destroy();
+        b.domEl.remove();
         this.activeBubbles.splice(i, 1);
-        continue;
-      }
-
-      if (b.portraitDomImg) {
-        const wx = bubbleX + b.portraitOffsetX;
-        const wy = bubbleY + b.portraitOffsetY;
-        const screenX = (wx - cam.scrollX) * zoom + (cam.width * (1 - zoom)) / 2;
-        const screenY = (wy - cam.scrollY) * zoom + (cam.height * (1 - zoom)) / 2;
-        b.portraitDomImg.style.left = `${Math.round(screenX)}px`;
-        b.portraitDomImg.style.top = `${Math.round(screenY)}px`;
-        b.portraitDomImg.style.width = `${Math.round(27 * zoom)}px`;
-        b.portraitDomImg.style.height = `${Math.round(30 * zoom)}px`;
-        b.portraitDomImg.style.opacity = '1';
       }
     }
   }

@@ -36,6 +36,9 @@
       background: #000000;
       font-family: 'Segoe UI', 'Ubuntu', system-ui, -apple-system, sans-serif;
       color: #f1f5f9;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
     }
 
     #game-container {
@@ -46,11 +49,209 @@
       background: #000000;
     }
 
-    #game-container canvas {
+    #game-container canvas,
+    #game-container img {
       display: block;
       touch-action: none;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
+    }
+
+    /* Crisp HiDPI Room Labels Layer (Name Tooltips & Typing Bubbles) */
+    #room-labels-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 7;
+    }
+
+    .habbo-name-tooltip {
+      position: fixed;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(18, 20, 26, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 5px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+      padding: 4px 9px;
+      color: #f8fafc;
+      font-family: Verdana, Tahoma, 'Segoe UI', sans-serif;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.2;
+      white-space: nowrap;
+      pointer-events: none;
+      visibility: hidden;
+      opacity: 0;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      will-change: left, top;
+    }
+
+    .habbo-name-tooltip.visible {
+      visibility: visible;
+      opacity: 1;
+    }
+
+    .habbo-name-tooltip-tip {
+      position: absolute;
+      left: 50%;
+      bottom: -6px;
+      transform: translateX(-50%);
+      width: 10px;
+      height: 6px;
+      pointer-events: none;
+    }
+
+    .habbo-typing-bubble {
+      position: fixed;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 16px;
+      padding: 0 6px;
+      background: #ffffff;
+      border: 1.5px solid #2a2b30;
+      border-radius: 7px;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.32);
+      color: #1b1c20;
+      font-family: Verdana, Tahoma, 'Segoe UI', sans-serif;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: 0.5px;
+      pointer-events: none;
+      visibility: hidden;
+      opacity: 0;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      will-change: left, top;
+    }
+
+    .habbo-typing-bubble.visible {
+      visibility: visible;
+      opacity: 1;
+    }
+
+    .habbo-typing-bubble-tail {
+      position: absolute;
+      left: 4px;
+      bottom: -5px;
+      width: 8px;
+      height: 5px;
+      pointer-events: none;
+    }
+
+    /* Crisp HiDPI Speech Bubbles Layer */
+    #chat-bubbles-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 8;
+    }
+
+    .habbo-speech-bubble {
+      position: fixed;
+      display: inline-flex;
+      align-items: stretch;
+      min-height: 28px;
+      background: #e8e9ec;
+      border: 1px solid #3b3b3b;
+      border-radius: 5px;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.32);
+      pointer-events: none;
+      white-space: nowrap;
+      will-change: left, top;
+      font-family: Verdana, Tahoma, 'Segoe UI', sans-serif;
+      font-size: 11px;
+      line-height: 1.25;
+      color: #202126;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    .habbo-speech-bubble.shout {
+      background: #f6f3de;
+      border: 1.5px solid #262312;
+    }
+
+    .habbo-speech-bubble.whisper {
+      background: #d9dbe2;
+      border-color: #6f7382;
+    }
+
+    .habbo-bubble-portrait {
+      width: 28px;
+      min-height: 28px;
+      background: #d2d4da;
+      border-right: 1px solid #9ea1aa;
+      border-radius: 4px 0 0 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .habbo-speech-bubble.shout .habbo-bubble-portrait {
+      background: #e5e0bd;
+    }
+
+    .habbo-speech-bubble.whisper .habbo-bubble-portrait {
+      background: #c6c9d2;
+    }
+
+    .habbo-bubble-portrait img {
+      width: 27px;
+      height: 30px;
+      object-fit: contain;
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    .habbo-bubble-body {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 9px 4px 7px;
+      gap: 3px;
+    }
+
+    .habbo-bubble-sender {
+      font-weight: 700;
+      color: #151619;
+    }
+
+    .habbo-speech-bubble.whisper .habbo-bubble-sender {
+      font-style: italic;
+      color: #484b56;
+    }
+
+    .habbo-bubble-text {
+      color: #202126;
+    }
+
+    .habbo-speech-bubble.shout .habbo-bubble-text {
+      font-weight: 700;
+    }
+
+    .habbo-speech-bubble.whisper .habbo-bubble-text {
+      font-style: italic;
+      color: #4e5260;
+    }
+
+    .habbo-bubble-tail {
+      position: absolute;
+      left: 50%;
+      bottom: -6px;
+      transform: translateX(-50%);
+      width: 10px;
+      height: 6px;
+      pointer-events: none;
     }
 
     /* Overlay shell */
@@ -121,37 +322,20 @@
     }
 
     .sb-status-emblem {
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
-      background: #d91e5b;
-      border: 2px solid rgba(255, 255, 255, 0.9);
+      width: 24px;
+      height: 24px;
+      background: transparent;
+      border: none;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      position: relative;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+      color: #f06565;
+      transition: color 0.16s ease;
     }
 
     .sb-status-emblem.online {
-      background: #1f8a5b;
-    }
-
-    .hud-title-dot {
-      position: absolute;
-      right: -2px;
-      bottom: -2px;
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: #48d178;
-      border: 2px solid #181b21;
-      display: inline-block;
-    }
-
-    .hud-title-dot.offline {
-      background: #f06565;
+      color: #48d178;
     }
 
     #name-btn {
@@ -227,26 +411,30 @@
     .sb-profile-section {
       display: flex;
       gap: 10px;
-      padding: 12px 14px 10px;
+      padding: 14px 14px 10px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       align-items: flex-start;
+      overflow: visible;
     }
 
     .sb-avatar-wrap {
-      width: 66px;
-      height: 112px;
+      width: 68px;
+      min-height: 118px;
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       justify-content: center;
       flex-shrink: 0;
       position: relative;
       cursor: pointer;
+      overflow: visible;
     }
 
     #sidebar-avatar-img {
-      width: 64px;
-      height: 110px;
-      object-fit: contain;
+      width: auto;
+      height: auto;
+      max-width: 68px;
+      max-height: 180px;
+      display: block;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
       filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
@@ -502,7 +690,7 @@
 
     .sb-dock-row {
       display: flex;
-      justify-content: space-between;
+      justify-content: space-evenly;
       align-items: center;
       gap: 6px;
     }
@@ -1077,7 +1265,7 @@
       color: #8f98a8;
     }
 
-    /* Bottom Chat Bar (matches blue dock buttons, Send button preserved) */
+    /* Bottom Chat Bar (centered in open room space, or centered in viewport when sidebar closed) */
     #chat-dock {
       position: fixed;
       left: var(--sidebar-dock-offset, 276px);
@@ -1087,7 +1275,7 @@
       flex-direction: column;
       align-items: center;
       gap: 7px;
-      padding: 0 112px 0 20px;
+      padding: 0 112px;
       pointer-events: none;
       z-index: 22;
       transition: left 0.16s ease;
@@ -1116,12 +1304,113 @@
       padding: 5px 8px;
     }
 
-    #emote-bar {
+    /* In-room Habbo Avatar Action Tooltip Menu */
+    #avatar-action-menu {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 21;
       display: none;
+      flex-direction: column;
+      width: 118px;
+      background: #2b2c2b;
+      border: 1px solid #0b0c0f;
+      border-radius: 7px;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
+      pointer-events: auto;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: Verdana, Tahoma, 'Segoe UI', sans-serif;
+      -webkit-font-smoothing: none;
+      font-smooth: never;
     }
 
-    #emote-bar.open {
+    #avatar-action-menu.open {
       display: flex;
+    }
+
+    .avatar-menu-head {
+      background: linear-gradient(180deg, #626460 0%, #525450 100%);
+      border-bottom: 1px solid #161716;
+      border-radius: 6px 6px 0 0;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.25;
+      color: #ffffff;
+      text-align: center;
+      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .avatar-menu-list {
+      display: flex;
+      flex-direction: column;
+      background: #2b2c2b;
+    }
+
+    .avatar-menu-item {
+      appearance: none;
+      width: 100%;
+      background: #2b2c2b;
+      border: none;
+      border-top: 1px solid #3c3e3c;
+      border-bottom: 1px solid #181918;
+      padding: 5px 8px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 400;
+      line-height: 1.25;
+      color: #f2f3f5;
+      text-align: center;
+      cursor: pointer;
+      transition: background 0.08s ease, color 0.08s ease;
+    }
+
+    .avatar-menu-item:hover {
+      background: #3d3f3d;
+      color: #ffffff;
+      text-decoration: underline;
+    }
+
+    .avatar-menu-item.active {
+      background: #1f3c58;
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    .avatar-menu-foot {
+      appearance: none;
+      position: relative;
+      width: 100%;
+      height: 16px;
+      background: linear-gradient(180deg, #5a5c58 0%, #4b4d4a 100%);
+      border: none;
+      border-top: 1px solid #161716;
+      border-radius: 0 0 6px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .avatar-menu-foot:hover {
+      background: linear-gradient(180deg, #676965 0%, #565855 100%);
+    }
+
+    .avatar-menu-tip {
+      position: absolute;
+      left: 50%;
+      bottom: -6px;
+      transform: translateX(-50%);
+      width: 10px;
+      height: 6px;
+      display: block;
+      pointer-events: none;
     }
 
     .mini-btn {
@@ -1145,28 +1434,6 @@
     }
 
     .mini-btn.active {
-      background: #1f3c58;
-      border-color: #48a7e6;
-      color: #ffffff;
-    }
-
-    /* Actions menu matches Rooms & Controls button style & color at compact size */
-    #emote-bar .mini-btn,
-    #emote-bar .mini-btn.hc {
-      background: #1b1f27;
-      border: 1px solid #2c3340;
-      color: #e4eaf3;
-    }
-
-    #emote-bar .mini-btn:hover,
-    #emote-bar .mini-btn.hc:hover {
-      background: #242a35;
-      border-color: #4c586d;
-      color: #ffffff;
-    }
-
-    #emote-bar .mini-btn.active,
-    #emote-bar .mini-btn.hc.active {
       background: #1f3c58;
       border-color: #48a7e6;
       color: #ffffff;
@@ -1218,14 +1485,14 @@
       white-space: nowrap;
     }
 
-    /* Chatbar Pill matching Blue Dock Buttons (Send button preserved) */
+    /* Chatbar Pill: blue Habbo bar matching reference */
     #chat-form {
       pointer-events: auto;
       display: flex;
       align-items: center;
       width: min(580px, 100%);
       height: 38px;
-      background: linear-gradient(180deg, #1f3c58 0%, #14273c 100%);
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
       border: 1.5px solid #48a7e6;
       border-radius: 19px;
       box-shadow: 0 2px 12px rgba(72, 167, 230, 0.22), 0 4px 14px rgba(0, 0, 0, 0.48);
@@ -1237,9 +1504,9 @@
       align-items: center;
       gap: 5px;
       height: 100%;
-      padding: 0 7px 0 5px;
-      background: rgba(15, 29, 46, 0.78);
-      border-right: 1px solid rgba(72, 167, 230, 0.45);
+      padding: 0 6px;
+      background: linear-gradient(180deg, #1a3551 0%, #13283f 100%);
+      border-right: 1px solid rgba(72, 167, 230, 0.55);
       flex-shrink: 0;
     }
 
@@ -1265,16 +1532,41 @@
       transform: scale(0.96);
     }
 
-    #sidebar-hide-btn {
-      background: #1b3652;
-      color: #dbeafe;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    .sb-edge-handle {
+      position: fixed;
+      left: 275px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 20px;
+      height: 52px;
+      border-radius: 0 8px 8px 0;
+      background: linear-gradient(180deg, #1b2029 0%, #11141a 100%);
+      border: 1px solid #2e3543;
+      border-left: none;
+      box-shadow: 3px 2px 10px rgba(0, 0, 0, 0.55);
+      color: #dbe4f0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      pointer-events: auto;
+      z-index: 26;
+      padding: 0;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
     }
 
-    #sidebar-hide-btn.active {
-      background: radial-gradient(circle at 35% 30%, #24486b 0%, #14273c 100%);
+    .sb-edge-handle:hover {
+      background: #234766;
       border-color: #48a7e6;
       color: #ffffff;
+    }
+
+    .sb-edge-handle svg {
+      transition: transform 0.16s ease;
+    }
+
+    .sb-edge-handle.collapsed svg {
+      transform: rotate(180deg);
     }
 
     #chat-mode-btn {
@@ -1287,19 +1579,6 @@
     #chat-mode-btn.active {
       background: #e88b23;
       border-color: #f6b25e;
-      color: #ffffff;
-    }
-
-    #emote-toggle-btn {
-      background: #234766;
-      border-color: #48a7e6;
-      color: #eef6ff;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
-    }
-
-    #emote-toggle-btn.active {
-      background: #48a7e6;
-      border-color: #a6dcfb;
       color: #ffffff;
     }
 
@@ -1319,15 +1598,16 @@
     }
 
     #chat-input::placeholder {
-      color: #9fc5e8;
+      color: #ffffff;
+      opacity: 1;
     }
 
     #chat-send {
       cursor: pointer;
-      background: #eef2f7;
+      background: #ffffff;
       border: none;
       border-radius: 14px;
-      color: #3e4e68;
+      color: #2b435e;
       font-family: inherit;
       font-weight: 700;
       font-size: 11px;
@@ -1582,24 +1862,26 @@
         linear-gradient(to bottom, #1e2430 0%, #161922 70%, #12141a 100%);
       border: 1px solid #2e3543;
       border-radius: 8px;
-      height: 112px;
+      min-height: 126px;
+      padding: 8px 6px;
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       justify-content: center;
       position: relative;
-      overflow: hidden;
+      overflow: visible;
     }
 
     #habbo-sidebar.sb-wide .looks-stage {
-      height: 152px;
+      min-height: 152px;
     }
 
     #looks-preview-img {
-      width: 64px;
-      height: 110px;
+      width: auto;
+      height: auto;
+      max-height: 156px;
+      display: block;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
-      transform: scale(1.2);
       pointer-events: none;
     }
 
@@ -1828,16 +2110,16 @@
       left: 50%;
       transform: translateX(-50%);
       width: 64px;
-      height: 110px;
+      height: auto;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
       pointer-events: none;
     }
 
-    .looks-item-thumb.crop-head img { top: -6px; }
-    .looks-item-thumb.crop-torso img { top: -35px; }
-    .looks-item-thumb.crop-legs img { top: -54px; }
-    .looks-item-thumb.crop-shoes img { top: -66px; }
+    .looks-item-thumb.crop-head img { bottom: -52px; top: auto; }
+    .looks-item-thumb.crop-torso img { bottom: -23px; top: auto; }
+    .looks-item-thumb.crop-legs img { bottom: -4px; top: auto; }
+    .looks-item-thumb.crop-shoes img { bottom: 8px; top: auto; }
 
     .looks-item-thumb.crop-body img {
       position: static;
@@ -1964,21 +2246,23 @@
 
     .player-card-portrait {
       width: 72px;
-      height: 114px;
+      min-height: 114px;
+      padding: 4px 0;
       background: radial-gradient(circle at 50% 82%, rgba(72, 167, 230, 0.2) 0%, rgba(15, 17, 22, 0.95) 68%);
       border: 1px solid #2e3543;
       border-radius: 8px;
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       justify-content: center;
-      overflow: hidden;
+      overflow: visible;
       flex-shrink: 0;
     }
 
     .player-card-portrait img {
-      width: 64px;
-      height: 110px;
-      object-fit: contain;
+      width: auto;
+      height: auto;
+      max-width: 68px;
+      max-height: 180px;
       display: block;
       image-rendering: pixelated;
       image-rendering: crisp-edges;
@@ -2347,13 +2631,14 @@
 </head>
 <body>
   <div id="game-container"></div>
+  <div id="room-labels-layer" aria-hidden="true"></div>
+  <div id="chat-bubbles-layer" aria-hidden="true"></div>
 
   <div id="ui-overlay">
     <aside id="habbo-sidebar" class="hidden-hud" aria-label="Habbo Sidebar">
       <div class="sb-header" id="sidebar-drag-handle" title="Drag to move side menu">
-        <span class="sb-status-emblem online" id="sidebar-conn-emblem" title="Connection Status">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"><polygon points="12 4 21 19 3 19"/><line x1="12" y1="10" x2="12" y2="14"/><circle cx="12" cy="16.8" r="0.8" fill="#ffffff" stroke="none"/></svg>
-          <span class="hud-title-dot" id="conn-dot"></span>
+        <span class="sb-status-emblem online" id="sidebar-conn-emblem" title="Connected">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19.5" r="1.1" fill="currentColor" stroke="none"/></svg>
         </span>
         <button type="button" id="name-btn" title="Change display name or view account">You</button>
         <button type="button" class="sb-icon-round active" id="mute-btn" title="Toggle Sound">
@@ -2409,7 +2694,7 @@
           </div>
           <div class="sb-tools-grid">
             <button type="button" class="sb-tile-btn" id="rooms-btn" title="Room Navigator &amp; Settings (N)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16"/><path d="M2 21h20"/><path d="M9 21v-4h6v4"/><path d="M8 7h2"/><path d="M14 7h2"/><path d="M8 11h2"/><path d="M14 11h2"/><path d="M8 15h2"/><path d="M14 15h2"/></svg>
               <span class="sb-tile-label">Rooms</span>
             </button>
             <button type="button" class="sb-tile-btn" id="furni-btn" title="Habbo Furni Catalog &amp; Bag (F)">
@@ -2423,10 +2708,6 @@
             <button type="button" class="sb-tile-btn" id="habbo-btn" title="Load Habbo avatar by username">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
               <span class="sb-tile-label">Habbo</span>
-            </button>
-            <button type="button" class="sb-tile-btn" id="style-btn" title="Customize avatar colors (C)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
-              <span class="sb-tile-label">Style</span>
             </button>
             <button type="button" class="sb-tile-btn" id="history-btn" title="Toggle chat history (H)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
@@ -2507,7 +2788,6 @@
             </div>
             <div class="player-card-actions" id="player-card-actions">
               <button type="button" class="mini-btn" id="card-respect-btn">Respect</button>
-              <button type="button" class="mini-btn" id="card-whisper-btn">Whisper</button>
               <button type="button" class="mini-btn" id="card-friend-btn">Add Friend</button>
               <button type="button" class="mini-btn" id="card-rights-btn">Give Rights</button>
               <button type="button" class="mini-btn danger" id="card-kick-btn">Kick</button>
@@ -2814,9 +3094,6 @@
           <button type="button" class="sb-dock-circle" data-proxy-click="friends-btn" title="Friends">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </button>
-          <button type="button" class="sb-dock-circle" id="dock-emotes-btn" title="Emotes &amp; Actions">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
-          </button>
           <button type="button" class="sb-dock-circle" data-proxy-click="looks-btn" title="Wardrobe / Looks (L)">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>
           </button>
@@ -2825,14 +3102,11 @@
           </button>
         </div>
         <div class="sb-dock-row">
-          <button type="button" class="sb-dock-circle" data-proxy-click="style-btn" title="Avatar Style Colors (C)">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          </button>
           <button type="button" class="sb-dock-circle" data-proxy-click="furni-btn" title="Furni Catalog &amp; Inventory (F)">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
           </button>
           <button type="button" class="sb-dock-circle" data-proxy-click="rooms-btn" title="Room Navigator (N)">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16"/><path d="M2 21h20"/><path d="M9 21v-4h6v4"/><path d="M8 7h2"/><path d="M14 7h2"/><path d="M8 11h2"/><path d="M14 11h2"/><path d="M8 15h2"/><path d="M14 15h2"/></svg>
           </button>
           <button type="button" class="sb-dock-circle" data-proxy-click="account-btn" title="Account">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -2846,7 +3120,38 @@
       <div class="sb-resize-handle sb-resize-se" data-resize="se" title="Drag to resize"></div>
     </aside>
 
+    <button type="button" class="sb-edge-handle hidden-hud" id="sidebar-hide-btn" title="Hide Side Menu" aria-label="Toggle Side Menu">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+    </button>
+
     <div id="build-hint">Expand Mode: Click/drag adjacent space to add • Right-click or Shift+click tile to remove</div>
+
+    <div id="avatar-action-menu" role="menu" aria-label="Avatar Actions">
+      <div class="avatar-menu-head" id="avatar-menu-name">You</div>
+      <div class="avatar-menu-list">
+        <div id="avatar-menu-self-actions">
+          <button type="button" class="avatar-menu-item" data-avatar-action="wav" role="menuitem" title="Wave (:wave)">Wave</button>
+          <button type="button" class="avatar-menu-item" data-avatar-action="sit" role="menuitem" title="Sit (:sit)">Sit</button>
+          <button type="button" class="avatar-menu-item" data-avatar-action="dance" role="menuitem" title="Habbo Dance (:dance)">Dance</button>
+          <button type="button" class="avatar-menu-item" data-avatar-action="dance2" role="menuitem" title="HC Dance: Pogo Mogo (:pogo)">Pogo</button>
+          <button type="button" class="avatar-menu-item" data-avatar-action="dance3" role="menuitem" title="HC Dance: Duck Funk (:duck)">Duck</button>
+          <button type="button" class="avatar-menu-item" data-avatar-action="dance4" role="menuitem" title="HC Dance: The Rollie (:rollie)">Rollie</button>
+          <button type="button" class="avatar-menu-item" data-avatar-action="" role="menuitem" title="Stand up (:stand)">Stand</button>
+        </div>
+        <div id="avatar-menu-remote-actions" style="display:none;">
+          <button type="button" class="avatar-menu-item" id="avatar-menu-whisper" role="menuitem" title="Send private whisper">Whisper</button>
+        </div>
+      </div>
+      <button type="button" class="avatar-menu-foot" id="avatar-menu-close" aria-label="Close avatar actions">
+        <svg width="9" height="5" viewBox="0 0 9 5" aria-hidden="true">
+          <polygon points="0.5,0.5 8.5,0.5 4.5,4.5" fill="#ffffff"/>
+        </svg>
+        <svg class="avatar-menu-tip" viewBox="0 0 10 6" aria-hidden="true">
+          <polygon points="0,0 10,0 5,5" fill="#4b4d4a"/>
+          <polyline points="0.5,0 5,5 9.5,0" fill="none" stroke="#0b0c0f" stroke-width="1" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </div>
 
     <div id="chat-dock" class="hidden-hud">
       <div id="bottom-bars-row">
@@ -2854,15 +3159,6 @@
           <span id="whisper-target-label">To: ...</span>
           <button type="button" class="customize-close" id="whisper-clear-btn" title="Cancel whisper">x</button>
         </span>
-        <div class="action-strip" id="emote-bar">
-          <button type="button" class="mini-btn" id="action-wave-btn" title="Wave (:wave)">Wave</button>
-          <button type="button" class="mini-btn" id="action-sit-btn" title="Sit (:sit)">Sit</button>
-          <button type="button" class="mini-btn" id="action-dance-btn" title="Habbo Dance (:dance)">Dance</button>
-          <button type="button" class="mini-btn hc" id="action-dance2-btn" title="HC Dance: Pogo Mogo (:pogo)">Pogo</button>
-          <button type="button" class="mini-btn hc" id="action-dance3-btn" title="HC Dance: Duck Funk (:duck)">Duck</button>
-          <button type="button" class="mini-btn hc" id="action-dance4-btn" title="HC Dance: The Rollie (:rollie)">Rollie</button>
-          <button type="button" class="mini-btn" id="action-stand-btn" title="Stand up">Stand</button>
-        </div>
         <div class="action-strip" id="furni-bar">
           <span id="furni-bar-name">Furni</span>
           <button type="button" class="mini-btn" id="furni-move-btn">Move</button>
@@ -2874,26 +3170,17 @@
       </div>
       <form id="chat-form" autocomplete="off">
         <div class="chat-cap-left">
-          <button type="button" class="chat-circle-btn active" id="sidebar-hide-btn" title="Hide / Show Side Menu">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
-          </button>
           <button type="button" class="chat-circle-btn" id="chat-mode-btn" title="Chat mode: Say (click for Shout, or Shift+Enter)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20 2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3v4l4.5-4H20a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/></svg>
           </button>
-          <button type="button" class="chat-circle-btn" id="emote-toggle-btn" title="Emotes &amp; Actions">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="18" cy="12" r="2.2"/></svg>
-          </button>
         </div>
-        <input id="chat-input" type="text" maxlength="90" placeholder="Click a tile to walk, or type to chat..." aria-label="Chat message">
+        <input id="chat-input" type="text" maxlength="90" placeholder="Click here to chat..." aria-label="Chat message">
         <button type="submit" id="chat-send">Send</button>
       </form>
     </div>
 
     <div id="bottom-right-actions" class="hidden-hud">
-      <button type="button" class="habbo-fab" id="bottom-help-btn" title="Shortcuts &amp; Controls">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-      </button>
-      <button type="button" class="habbo-fab" id="bottom-rooms-btn" title="Room Navigator (N)">
+      <button type="button" class="habbo-fab" id="bottom-logout-btn" title="Log Out &amp; Return to Main Screen">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
       </button>
     </div>
