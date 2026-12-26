@@ -1158,19 +1158,19 @@ export function getHabboDanceStep(danceId: HabboDanceId, elapsedSec: number): Ha
   let dy = 0;
   if (danceId === 'dance') {
     dx = Math.round(Math.sin(phase * Math.PI * 2) * 1.2);
-    dy = Math.round(-Math.abs(Math.sin(phase * Math.PI * 4)) * 1.5);
+    dy = 0;
   } else if (danceId === 'dance2') {
-    // Smooth continuous pogo bounce (springy dip + high lift)
+    // Small Pogo Mogo hop (stays on or above the floor, never sinks under)
     const bounce = Math.sin(phase * Math.PI * 3);
-    dy = Math.round(1 - Math.pow(Math.abs(bounce), 0.8) * 5.5);
+    dy = Math.round(-Math.pow(Math.abs(bounce), 0.9) * 3.0);
   } else if (danceId === 'dance3') {
-    // Smooth symmetric Duck Funk side-to-side waddle
+    // Smooth symmetric Duck Funk side-to-side waddle (feet stay on floor)
     dx = Math.round(Math.sin(phase * Math.PI * 2) * 3.0);
-    dy = Math.round((1 - Math.cos(phase * Math.PI * 4)) * 1.0);
+    dy = 0;
   } else if (danceId === 'dance4') {
-    // Smooth symmetric Rollie slide + dip
+    // Smooth symmetric Rollie slide (feet stay on floor)
     dx = Math.round(Math.sin(phase * Math.PI * 2) * 4.5);
-    dy = Math.round(-Math.abs(Math.sin(phase * Math.PI * 4)) * 2.5);
+    dy = 0;
   }
 
   return {
@@ -1178,6 +1178,17 @@ export function getHabboDanceStep(danceId: HabboDanceId, elapsedSec: number): Ha
     dx,
     dy,
   };
+}
+
+export function getJumpArcStep(elapsedSec: number): { dy: number; inAir: boolean } {
+  const cycle = 0.78;
+  const t = Math.max(0, elapsedSec) % cycle;
+  if (t >= 0.12 && t <= 0.62) {
+    const u = (t - 0.12) / 0.5;
+    const dy = Math.round(-4 * u * (1 - u) * 14);
+    return { dy, inAir: dy < -1 };
+  }
+  return { dy: 0, inAir: false };
 }
 
 function wrapHabboDir(habboDir: number, delta: number): number {

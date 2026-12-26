@@ -18,7 +18,7 @@ export interface GridPos {
  */
 export type FacingDir = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
-export type AvatarAction = '' | 'wav' | 'sit' | 'lay' | 'dance' | 'dance2' | 'dance3' | 'dance4';
+export type AvatarAction = '' | 'wav' | 'sit' | 'lay' | 'jump' | 'dance' | 'dance2' | 'dance3' | 'dance4';
 export type ChatMode = 'say' | 'shout' | 'whisper';
 export type RoomCategory = 'Chat' | 'Games' | 'Build' | 'Event';
 export type FloorplanTool = 'tile' | 'wall-left' | 'wall-right' | 'door';
@@ -254,7 +254,8 @@ export type ServerRealtimeEvent =
   | { type: 'furni:placed'; item: PlacedFurni }
   | { type: 'furni:updated'; item: PlacedFurni }
   | { type: 'furni:removed'; id: string }
-  | { type: 'stats:online'; totalOnline: number };
+  | { type: 'stats:online'; totalOnline: number }
+  | { type: 'pong'; ts: number };
 
 export type ClientRealtimeEvent =
   | {
@@ -305,7 +306,8 @@ export type ClientRealtimeEvent =
       freeWalk?: boolean;
       habboFigure?: string;
       habboUsername?: string;
-    };
+    }
+  | { type: 'ping'; ts: number };
 
 export interface HabboColorEntry {
   id: string;

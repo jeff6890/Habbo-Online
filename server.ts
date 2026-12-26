@@ -316,6 +316,7 @@ function sanitizeAction(val: unknown): string {
     val === 'wav' ||
     val === 'sit' ||
     val === 'lay' ||
+    val === 'jump' ||
     val === 'dance' ||
     val === 'dance2' ||
     val === 'dance3' ||
@@ -1494,6 +1495,10 @@ async function main(): Promise<void> {
       }
 
       const type = msg.type;
+      if (type === 'ping') {
+        sendJson(ws, { type: 'pong', ts: typeof msg.ts === 'number' ? msg.ts : Date.now() });
+        return;
+      }
       if (type === 'join') {
         const roomId = sanitizeRoomId(msg.roomId);
         const token =

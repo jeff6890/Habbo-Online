@@ -13,6 +13,7 @@ import {
   getHabboDanceStep,
   getHabboDanceStepTextureKey,
   getIdleAvatarTextureKey,
+  getJumpArcStep,
   getWalkAvatarFrameCount,
   getWalkAvatarFrameKey,
   getHabboFallbackUrl,
@@ -3684,12 +3685,21 @@ export class LoftScene extends Phaser.Scene {
       const f = Math.floor(actionAnimTimer / 0.18) % 2;
       return { dx: f === 1 ? 1 : 0, dy: f === 1 ? -1 : 0, walkFrame: null };
     }
+    if (action === 'jump') {
+      const jump = getJumpArcStep(actionAnimTimer);
+      const stepCount = getWalkAvatarFrameCount(facing);
+      return {
+        dx: 0,
+        dy: jump.dy,
+        walkFrame: jump.inAir ? Math.min(1, stepCount - 1) : null,
+      };
+    }
     if (action === 'dance') {
       const stepCount = getWalkAvatarFrameCount(facing);
       const frame = Math.floor(danceTimer / 0.15) % stepCount;
       return {
         dx: Math.round(Math.sin(danceTimer * Math.PI * 1.5) * 1.2),
-        dy: Math.round(-Math.abs(Math.sin(danceTimer * Math.PI * 3)) * 1.5),
+        dy: 0,
         walkFrame: frame,
       };
     }
@@ -3698,7 +3708,7 @@ export class LoftScene extends Phaser.Scene {
       const frame = Math.floor(danceTimer / 0.14) % stepCount;
       return {
         dx: 0,
-        dy: Math.round(1 - Math.pow(Math.abs(Math.sin(danceTimer * Math.PI * 2.4)), 0.8) * 5.5),
+        dy: Math.round(-Math.pow(Math.abs(Math.sin(danceTimer * Math.PI * 2.4)), 0.9) * 3.0),
         walkFrame: frame,
       };
     }
@@ -3707,7 +3717,7 @@ export class LoftScene extends Phaser.Scene {
       const frame = Math.floor(danceTimer / 0.145) % stepCount;
       return {
         dx: Math.round(Math.sin(danceTimer * Math.PI * 1.8) * 3),
-        dy: Math.round((1 - Math.cos(danceTimer * Math.PI * 3.6)) * 1.0),
+        dy: 0,
         walkFrame: frame,
       };
     }
@@ -3716,7 +3726,7 @@ export class LoftScene extends Phaser.Scene {
       const frame = Math.floor(danceTimer / 0.135) % stepCount;
       return {
         dx: Math.round(Math.sin(danceTimer * Math.PI * 1.7) * 4.5),
-        dy: Math.round(-Math.abs(Math.sin(danceTimer * Math.PI * 3.4)) * 2.5),
+        dy: 0,
         walkFrame: frame,
       };
     }
@@ -3744,6 +3754,18 @@ export class LoftScene extends Phaser.Scene {
         fallbackKey: this.textures.exists(walkBase) ? walkBase : idleKey,
         dx: 0,
         dy: 0,
+      };
+    }
+
+    if (action === 'jump') {
+      const jump = getJumpArcStep(actionAnimTimer);
+      const airKey = getHabboTextureKey(look, facing, true, 1 % HABBO_WALK_FRAME_COUNT, '', 0, 0, false, talking);
+      const airBase = getHabboTextureKey(look, facing, true, 1 % HABBO_WALK_FRAME_COUNT);
+      return {
+        primaryKey: jump.inAir ? (this.textures.exists(airKey) ? airKey : airBase) : idleKey,
+        fallbackKey: idleKey,
+        dx: 0,
+        dy: jump.dy,
       };
     }
 
@@ -3908,6 +3930,8 @@ export class LoftScene extends Phaser.Scene {
       }
 
       if (this.avatarShadow) {
+        const shadowScale = !isMoving && this.avatarAction === 'jump' ? Math.max(0.68, 1 + dy / 45) : 1;
+        this.avatarShadow.setScale(shadowScale);
         this.avatarShadow.setPosition(
           Math.round(this.avatarX + dx * 0.5),
           Math.round(this.avatarY + 2 - walkElev)
@@ -3960,6 +3984,8 @@ export class LoftScene extends Phaser.Scene {
     this.avatarSprite.setPosition(finalX, finalY);
 
     if (this.avatarShadow) {
+      const shadowScale = !isMoving && this.avatarAction === 'jump' ? Math.max(0.68, 1 + motion.dy / 45) : 1;
+      this.avatarShadow.setScale(shadowScale);
       this.avatarShadow.setPosition(
         Math.round(this.avatarX + motion.dx * 0.5),
         Math.round(this.avatarY + 2 - walkElev)
@@ -4187,6 +4213,9 @@ export class LoftScene extends Phaser.Scene {
     const depth = this.getAvatarDepth(entity.col, entity.row);
     entity.sprite.setDepth(depth);
     entity.shadow.setDepth(depth - 3);
+    const remoteShadowDy =
+      !isMoving && entity.action === 'jump' ? getJumpArcStep(entity.actionAnimTimer).dy : 0;
+    entity.shadow.setScale(remoteShadowDy < 0 ? Math.max(0.68, 1 + remoteShadowDy / 45) : 1);
     entity.shadow.setPosition(
       Math.round(entity.x + shadowDx * 0.5),
       Math.round(entity.y + 2 - walkElev)

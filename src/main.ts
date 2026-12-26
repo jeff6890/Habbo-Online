@@ -85,6 +85,7 @@ async function bootstrap(): Promise<void> {
     document.querySelectorAll<HTMLDivElement>('.sb-resize-handle')
   );
   const sidebarConnEmblem = document.getElementById('sidebar-conn-emblem') as HTMLSpanElement;
+  const sidebarPingText = document.getElementById('sidebar-ping-text') as HTMLSpanElement;
   const sidebarAvatarTrigger = document.getElementById('sidebar-avatar-trigger') as HTMLDivElement;
   const sidebarAvatarImg = document.getElementById('sidebar-avatar-img') as HTMLImageElement;
   const sidebarMotto = document.getElementById('sidebar-motto') as HTMLSpanElement;
@@ -137,6 +138,9 @@ async function bootstrap(): Promise<void> {
   const avatarActionMenu = document.getElementById('avatar-action-menu') as HTMLDivElement;
   const avatarMenuName = document.getElementById('avatar-menu-name') as HTMLDivElement;
   const avatarMenuSelfActions = document.getElementById('avatar-menu-self-actions') as HTMLDivElement;
+  const avatarMenuDanceActions = document.getElementById('avatar-menu-dance-actions') as HTMLDivElement;
+  const avatarMenuDanceToggleBtn = document.getElementById('avatar-menu-dance-toggle') as HTMLButtonElement;
+  const avatarMenuDanceBackBtn = document.getElementById('avatar-menu-dance-back') as HTMLButtonElement;
   const avatarMenuRemoteActions = document.getElementById('avatar-menu-remote-actions') as HTMLDivElement;
   const avatarMenuWhisperBtn = document.getElementById('avatar-menu-whisper') as HTMLButtonElement;
   const avatarMenuRightsBtn = document.getElementById('avatar-menu-rights') as HTMLButtonElement;
@@ -298,6 +302,7 @@ async function bootstrap(): Promise<void> {
   const seenChatKeys = new Set<string>();
 
   let isWsConnected = false;
+  let currentPingMs: number | null = null;
   let currentUser: AccountUser | null = null;
   let authMode: 'login' | 'register' = 'login';
   let chatMode: 'say' | 'shout' = 'say';
@@ -347,8 +352,27 @@ async function bootstrap(): Promise<void> {
   const updateOnlineBadge = () => {
     const roomCount = loftScene.getOnlineCount();
     const overallCount = Math.max(roomCount, totalOnlineCount);
+    let signalLevel = 0;
+    if (isWsConnected && currentPingMs !== null) {
+      if (currentPingMs <= 60) signalLevel = 4;
+      else if (currentPingMs <= 130) signalLevel = 3;
+      else if (currentPingMs <= 250) signalLevel = 2;
+      else signalLevel = 1;
+    } else if (isWsConnected) {
+      signalLevel = 4;
+    }
     sidebarConnEmblem.classList.toggle('online', isWsConnected);
-    sidebarConnEmblem.title = isWsConnected ? 'Connected' : 'Reconnecting...';
+    sidebarConnEmblem.dataset.level = String(signalLevel);
+    sidebarPingText.textContent = isWsConnected
+      ? currentPingMs !== null
+        ? `${currentPingMs}ms`
+        : '-- ms'
+      : 'off';
+    sidebarConnEmblem.title = isWsConnected
+      ? currentPingMs !== null
+        ? `Connected · ${currentPingMs} ms`
+        : 'Connected'
+      : 'Reconnecting...';
     roomVisitorsBadge.textContent = isWsConnected ? `${roomCount} in room` : '0 in room';
     onlineBadge.classList.toggle('offline', !isWsConnected);
     onlineBadge.textContent = isWsConnected ? `${overallCount} online` : 'reconnecting...';
@@ -396,6 +420,24 @@ async function bootstrap(): Promise<void> {
     for (const btn of avatarMenuButtons) {
       const btnAct = (btn.dataset.avatarAction ?? '') as AvatarAction;
       btn.classList.toggle('active', btnAct !== '' && act === btnAct);
+    }
+    const isDancing =
+      act === 'dance' || act === 'dance2' || act === 'dance3' || act === 'dance4';
+    avatarMenuDanceToggleBtn.classList.toggle('active', isDancing);
+  };
+
+  const setDanceSubmenuOpen = (open: boolean) => {
+    avatarMenuSelfActions.style.display = open ? 'none' : 'flex';
+    avatarMenuSelfActions.style.flexDirection = 'column';
+    avatarMenuDanceActions.style.display = open ? 'flex' : 'none';
+    avatarMenuDanceActions.style.flexDirection = 'column';
+    avatarMenuDanceToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    const targetId = getActiveMenuTargetId();
+    if (targetId && avatarActionMenu.classList.contains('open')) {
+      const anchor = latestAvatarAnchors.get(targetId);
+      if (anchor) {
+        positionAvatarActionMenu(anchor.x, anchor.y);
+      }
     }
   };
 
@@ -471,18 +513,22 @@ async function bootstrap(): Promise<void> {
       avatarMenuName.textContent = currentUser?.username || loftScene.getNickname() || 'You';
       avatarMenuSelfActions.style.display = 'flex';
       avatarMenuSelfActions.style.flexDirection = 'column';
+      avatarMenuDanceActions.style.display = 'none';
+      avatarMenuDanceToggleBtn.setAttribute('aria-expanded', 'false');
       avatarMenuRemoteActions.style.display = 'none';
       avatarMenuBotActions.style.display = 'none';
       avatarMenuRightsBtn.style.display = 'none';
       updateEmoteButtonsUI();
     } else if (target && isBotTarget(target)) {
       avatarMenuSelfActions.style.display = 'none';
+      avatarMenuDanceActions.style.display = 'none';
       avatarMenuRemoteActions.style.display = 'none';
       avatarMenuBotActions.style.display = 'flex';
       avatarMenuBotActions.style.flexDirection = 'column';
       syncAvatarMenuRemoteActions(target);
     } else if (target) {
       avatarMenuSelfActions.style.display = 'none';
+      avatarMenuDanceActions.style.display = 'none';
       avatarMenuBotActions.style.display = 'none';
       avatarMenuRemoteActions.style.display = 'flex';
       avatarMenuRemoteActions.style.flexDirection = 'column';
@@ -708,20 +754,7 @@ async function bootstrap(): Promise<void> {
     fpUndoBtn.disabled = undoCount === 0;
     fpUndoBtn.textContent = undoCount > 0 ? `Undo (${undoCount})` : 'Undo';
 
-    if (tool === 'door') {
-      fpHelpText.textContent = 'Floorplan • Door: Click any floor tile to set the doorway & spawn tile';
-    } else if (tool === 'wall-left' || tool === 'wall-right') {
-      const sideLabel = tool === 'wall-left' ? 'left' : 'right';
-      fpHelpText.textContent =
-        action === 'add'
-          ? `Floorplan • Wall (${sideLabel}): Click/drag or Shift+drag tiles to add ${sideLabel} walls`
-          : `Floorplan • Wall (${sideLabel}): Click/drag or Shift+drag tiles to delete ${sideLabel} walls`;
-    } else {
-      fpHelpText.textContent =
-        action === 'add'
-          ? 'Floorplan • Tiles: Click/drag empty space to add • Shift+drag rectangle to add • Click/drag placed tile to delete'
-          : 'Floorplan • Tiles: Click/drag or Shift+drag placed tiles to delete';
-    }
+    fpHelpText.textContent = 'Floorplan';
   };
 
   // Real-time WebSocket client
@@ -924,6 +957,11 @@ async function bootstrap(): Promise<void> {
     },
     (connected) => {
       isWsConnected = connected;
+      if (!connected) currentPingMs = null;
+      updateOnlineBadge();
+    },
+    (pingMs) => {
+      currentPingMs = pingMs;
       updateOnlineBadge();
     }
   );
@@ -1759,8 +1797,10 @@ async function bootstrap(): Promise<void> {
 
     const visibleOnPlay = !isSidebarHidden && !habboSidebar.classList.contains('hidden-hud');
     const dockOffset = visibleOnPlay && !isMobile && left <= 40 ? width : 0;
+    const chatDockOffset = !isMobile && left <= 40 ? width : 0;
     uiOverlay.style.setProperty('--sidebar-dock-offset', `${dockOffset}px`);
-    chatDock.classList.toggle('chat-compact', isSidebarHidden);
+    uiOverlay.style.setProperty('--chat-dock-offset', `${chatDockOffset}px`);
+    chatDock.classList.remove('chat-compact');
     loftScene.setSidebarInset(dockOffset);
 
     const handleTop = Math.min(vh - 34, Math.max(34, Math.round(top + height / 2)));
@@ -1775,7 +1815,6 @@ async function bootstrap(): Promise<void> {
     isSidebarHidden = hidden;
     habboSidebar.classList.toggle('sidebar-collapsed', hidden);
     sidebarHideBtn.classList.toggle('collapsed', hidden);
-    chatDock.classList.toggle('chat-compact', hidden);
     sidebarHideBtn.title = hidden ? 'Show Side Menu' : 'Hide Side Menu';
     applySidebarLayout();
   };
@@ -2575,6 +2614,18 @@ async function bootstrap(): Promise<void> {
     syncAvatarMenuRemoteActions(avatarMenuTarget);
   });
 
+  avatarMenuDanceToggleBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    setDanceSubmenuOpen(true);
+  });
+
+  avatarMenuDanceBackBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    setDanceSubmenuOpen(false);
+  });
+
   for (const btn of avatarMenuButtons) {
     btn.addEventListener('click', () => {
       const act = (btn.dataset.avatarAction ?? '') as AvatarAction;
@@ -2949,7 +3000,10 @@ async function bootstrap(): Promise<void> {
       } else if (lower === ':lay') {
         loftScene.setLocalAction('lay');
         updateEmoteButtonsUI();
-      } else if (lower === ':dance' || lower === ':dance 1') {
+      } else if (lower === ':jump') {
+        loftScene.setLocalAction('jump');
+        updateEmoteButtonsUI();
+      } else if (lower === ':dance' || lower === ':dance 1' || lower === ':noob') {
         loftScene.setLocalAction('dance');
         updateEmoteButtonsUI();
       } else if (lower === ':dance 2' || lower === ':pogo') {
