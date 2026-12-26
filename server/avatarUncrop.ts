@@ -21,6 +21,7 @@ interface FigureSetPart {
   type: string;
   id: string;
   colorable: boolean;
+  index: number;
   colorIndex: number;
 }
 
@@ -294,9 +295,10 @@ async function ensureAvatarMetadata(): Promise<AvatarMetadata | null> {
             const pType = readAttr(pm[1], 'type').toLowerCase();
             const pId = readAttr(pm[1], 'id');
             const pColorable = setColorable && readAttr(pm[1], 'colorable') !== '0';
+            const index = Number(readAttr(pm[1], 'index') || '0');
             const colorIndex = Number(readAttr(pm[1], 'colorindex') || '1');
             if (pType && pId) {
-              parts.push({ type: pType, id: pId, colorable: pColorable, colorIndex });
+              parts.push({ type: pType, id: pId, colorable: pColorable, index, colorIndex });
             }
           }
           if (setId && parts.length > 0) {
@@ -570,9 +572,95 @@ export function isTopRowOpaque(rgba: Uint8Array, w: number): boolean {
   return false;
 }
 
+export function isLeftColOpaque(rgba: Uint8Array, w: number, h: number): boolean {
+  for (let y = 0; y < h; y++) {
+    if (rgba[y * w * 4 + 3] > 0) return true;
+  }
+  return false;
+}
+
+export function isRightColOpaque(rgba: Uint8Array, w: number, h: number): boolean {
+  for (let y = 0; y < h; y++) {
+    if (rgba[(y * w + (w - 1)) * 4 + 3] > 0) return true;
+  }
+  return false;
+}
+
 export function isPngTopClipped(pngBuf: Buffer): boolean {
   const decoded = decodePngToRgba(pngBuf);
-  return Boolean(decoded && decoded.h === 110 && isTopRowOpaque(decoded.rgba, decoded.w));
+  if (!decoded) return false;
+  return (
+    isTopRowOpaque(decoded.rgba, decoded.w) ||
+    isLeftColOpaque(decoded.rgba, decoded.w, decoded.h) ||
+    isRightColOpaque(decoded.rgba, decoded.w, decoded.h)
+  );
+}
+
+function getOpaqueBounds(bm: SwfBitmap): { minX: number; maxX: number; minY: number; maxY: number } | null {
+  let minX = bm.w;
+  let maxX = -1;
+  let minY = bm.h;
+  let maxY = -1;
+  for (let y = 0; y < bm.h; y++) {
+    const rowOff = y * bm.w * 4;
+    for (let x = 0; x < bm.w; x++) {
+      if (bm.rgba[rowOff + x * 4 + 3] > 0) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) return null;
+  return { minX, maxX, minY, maxY };
+}
+
+function blendBitmap(
+  outRgba: Uint8Array,
+  outW: number,
+  outH: number,
+  bm: SwfBitmap,
+  destX: number,
+  destY: number,
+  flipX: boolean,
+  tint: [number, number, number] | null
+): void {
+  for (let sy = 0; sy < bm.h; sy++) {
+    const dy = destY + sy;
+    if (dy < 0 || dy >= outH) continue;
+    for (let sx = 0; sx < bm.w; sx++) {
+      const srcX = flipX ? bm.w - 1 - sx : sx;
+      const dx = destX + sx;
+      if (dx < 0 || dx >= outW) continue;
+      const si = (sy * bm.w + srcX) * 4;
+      const sa = bm.rgba[si + 3];
+      if (sa === 0) continue;
+
+      let sr = bm.rgba[si];
+      let sg = bm.rgba[si + 1];
+      let sb = bm.rgba[si + 2];
+      if (tint) {
+        sr = Math.round((sr * tint[0]) / 255);
+        sg = Math.round((sg * tint[1]) / 255);
+        sb = Math.round((sb * tint[2]) / 255);
+      }
+
+      const di = (dy * outW + dx) * 4;
+      if (sa === 255 || outRgba[di + 3] === 0) {
+        outRgba[di] = sr;
+        outRgba[di + 1] = sg;
+        outRgba[di + 2] = sb;
+        outRgba[di + 3] = sa;
+      } else {
+        const inv = 255 - sa;
+        outRgba[di] = Math.round((sr * sa + outRgba[di] * inv) / 255);
+        outRgba[di + 1] = Math.round((sg * sa + outRgba[di + 1] * inv) / 255);
+        outRgba[di + 2] = Math.round((sb * sa + outRgba[di + 2] * inv) / 255);
+        outRgba[di + 3] = Math.min(255, sa + Math.round((outRgba[di + 3] * inv) / 255));
+      }
+    }
+  }
 }
 
 function alignVerticalBob(
@@ -640,6 +728,36 @@ interface OverlayDraw {
   bm: SwfBitmap;
   flipX: boolean;
   tint: [number, number, number] | null;
+  order: number;
+}
+
+const HEAD_PART_TYPES = new Set(['hd', 'hr', 'ha', 'he', 'ea', 'fa']);
+
+function resolveFigureMapLib(
+  meta: AvatarMetadata,
+  partType: string,
+  setType: string,
+  partId: string
+): string | undefined {
+  return meta.figureMap.get(`${partType}:${partId}`) ?? meta.figureMap.get(`${setType}:${partId}`);
+}
+
+export async function getValidFigureSetKeys(): Promise<Set<string> | null> {
+  const meta = await ensureAvatarMetadata();
+  if (!meta) return null;
+  const valid = new Set<string>();
+  for (const [key, parts] of meta.setParts.entries()) {
+    const colon = key.indexOf(':');
+    if (colon <= 0) continue;
+    const stType = key.slice(0, colon);
+    for (const p of parts) {
+      if (resolveFigureMapLib(meta, p.type, stType, p.id)) {
+        valid.add(key);
+        break;
+      }
+    }
+  }
+  return valid;
 }
 
 export async function uncropHabboAvatarPng(
@@ -658,8 +776,11 @@ export async function uncropHabboAvatarPng(
 
   let figure = opts.figure.trim();
   const topClipped = isTopRowOpaque(decoded.rgba, decoded.w);
-  // Fast path: if row y=0 has no pixels and no figure/user needs checking, or figure has no head/hat/hair
-  if (!topClipped && !figure.includes('he-') && !figure.includes('ha-') && !opts.user) {
+  const leftClipped = isLeftColOpaque(decoded.rgba, decoded.w, decoded.h);
+  const rightClipped = isRightColOpaque(decoded.rgba, decoded.w, decoded.h);
+  const anyClipped = topClipped || leftClipped || rightClipped;
+
+  if (!anyClipped && !figure.includes('he-') && !figure.includes('ha-') && !figure.includes('mc-') && !opts.user) {
     return pngBuf;
   }
 
@@ -668,58 +789,80 @@ export async function uncropHabboAvatarPng(
   }
   if (!figure) return pngBuf;
 
-  // Quick check if figure has any top-of-head segments worth inspecting
   const segments = figure
     .split('.')
     .map((s) => s.split('-').filter(Boolean))
     .filter((t) => t.length >= 2);
-  const topSegments = segments.filter(([type]) => {
+
+  const candidateSegments = segments.filter(([type]) => {
     const t = type.toLowerCase();
-    return (
-      t === 'he' ||
-      t === 'ha' ||
-      t === 'hr' ||
-      t === 'mc' ||
-      (topClipped && (t === 'ea' || t === 'fa' || t === 'ca' || t === 'cc'))
-    );
+    if (t === 'he' || t === 'ha' || t === 'hr' || t === 'mc') return true;
+    if (anyClipped && (t === 'ea' || t === 'fa' || t === 'ca' || t === 'cc' || t === 'cp' || t === 'ch' || t === 'wa' || t === 'pt' || t === 'lg' || t === 'sh')) {
+      return true;
+    }
+    return false;
   });
-  if (topSegments.length === 0) return pngBuf;
-  if (!topClipped && !topSegments.some(([type]) => type.toLowerCase() === 'he' || type.toLowerCase() === 'ha')) {
+  if (candidateSegments.length === 0) return pngBuf;
+  if (!anyClipped && !candidateSegments.some(([type]) => {
+    const t = type.toLowerCase();
+    return t === 'he' || t === 'ha' || t === 'mc';
+  })) {
     return pngBuf;
   }
 
   const meta = await ensureAvatarMetadata();
   if (!meta) return pngBuf;
 
-  const overlays: OverlayDraw[] = [];
+  const underlays: OverlayDraw[] = [];
+  const mcrOverlays: OverlayDraw[] = [];
+  const mcTopDomeDraws: OverlayDraw[] = [];
   let minTopY = 0;
+  let minLeftX = 0;
+  let maxRightX = decoded.w - 1;
 
-  for (const [rawType, setId, ...colors] of topSegments) {
+  for (const [rawType, setId, ...colors] of candidateSegments) {
     const stType = rawType.toLowerCase();
     const parts = meta.setParts.get(`${stType}:${setId}`) ?? [
-      { type: stType, id: setId, colorable: false, colorIndex: 1 },
+      { type: stType, id: setId, colorable: false, index: 0, colorIndex: 1 },
     ];
     const palId = meta.setTypePalettes.get(stType) ?? '';
     const palette = palId ? meta.palettes.get(palId) : undefined;
+    const partDir = HEAD_PART_TYPES.has(stType) ? opts.headDir : opts.dir;
 
     for (const part of parts) {
-      const libId = meta.figureMap.get(`${part.type}:${part.id}`);
+      const libId = resolveFigureMapLib(meta, part.type, stType, part.id);
       if (!libId) continue;
       const lib = await getSwfLib(meta.flashClientUrl, libId);
       if (!lib) continue;
 
-      const partDir = part.type === 'mc' ? opts.dir : opts.headDir;
       const asset = getTopPartAsset(lib, part.type, part.id, partDir, opts.action, opts.frame);
       if (!asset) continue;
+      if (asset.bm.w <= 1 && asset.bm.h <= 1) continue;
+
+      const bounds = getOpaqueBounds(asset.bm);
+      if (!bounds) continue;
 
       const destX = asset.flipX ? 64 + asset.ox - asset.bm.w : -asset.ox;
       const nominalY = 100 - asset.oy;
-      if (nominalY >= 0) continue;
+      const oxMin = asset.flipX ? asset.bm.w - 1 - bounds.maxX : bounds.minX;
+      const oxMax = asset.flipX ? asset.bm.w - 1 - bounds.minX : bounds.maxX;
+      const partLeft = destX + oxMin;
+      const partRight = destX + oxMax;
 
-      const destY = topClipped
+      // Align vertical walk bobbing only when clipped at the top edge
+      const destY = topClipped && nominalY < 0
         ? alignVerticalBob(decoded.rgba, decoded.w, decoded.h, asset.bm, destX, nominalY, asset.flipX)
         : nominalY;
-      if (destY >= 0) continue;
+
+      // Recompute opaque extent after any bob alignment
+      const alignedPartTop = destY + bounds.minY;
+
+      const overflowsTop = alignedPartTop < 0;
+      const overflowsLeft = partLeft < 0;
+      const overflowsRight = partRight >= decoded.w;
+      const isMcrOverlay = stType === 'mc' && part.type === 'mcr';
+      const isMcFrontDome = stType === 'mc' && part.type === 'mc' && partDir === 3;
+      if (!overflowsTop && !overflowsLeft && !overflowsRight && !isMcrOverlay && !isMcFrontDome) continue;
 
       let tint: [number, number, number] | null = null;
       if (part.colorable && palette) {
@@ -729,65 +872,278 @@ export async function uncropHabboAvatarPng(
         }
       }
 
-      if (destY < minTopY) minTopY = destY;
-      overlays.push({ destX, destY, bm: asset.bm, flipX: asset.flipX, tint });
-    }
-  }
+      if (alignedPartTop < minTopY) minTopY = alignedPartTop;
+      if (partLeft < minLeftX) minLeftX = partLeft;
+      if (partRight > maxRightX) maxRightX = partRight;
 
-  if (overlays.length === 0 || minTopY >= 0) {
-    return pngBuf;
-  }
+      const drawEntry: OverlayDraw = {
+        destX,
+        destY,
+        bm: asset.bm,
+        flipX: asset.flipX,
+        tint,
+        order: part.index * 10 + (part.type === 'mcr' ? 2 : part.type === 'mcl' ? 0 : 1),
+      };
 
-  const padTop = Math.min(64, -minTopY);
-  const outW = decoded.w;
-  const outH = decoded.h + padTop;
-  const outRgba = new Uint8Array(outW * outH * 4);
-
-  // 1. Draw uncropped SWF parts (visible in 0..padTop-1 above the official 64x110 box)
-  for (const ov of overlays) {
-    for (let sy = 0; sy < ov.bm.h; sy++) {
-      const dy = padTop + ov.destY + sy;
-      if (dy < 0 || dy >= outH) continue;
-      for (let sx = 0; sx < ov.bm.w; sx++) {
-        const srcX = ov.flipX ? ov.bm.w - 1 - sx : sx;
-        const dx = ov.destX + sx;
-        if (dx < 0 || dx >= outW) continue;
-        const si = (sy * ov.bm.w + srcX) * 4;
-        const sa = ov.bm.rgba[si + 3];
-        if (sa === 0) continue;
-
-        let sr = ov.bm.rgba[si];
-        let sg = ov.bm.rgba[si + 1];
-        let sb = ov.bm.rgba[si + 2];
-        if (ov.tint) {
-          sr = Math.round((sr * ov.tint[0]) / 255);
-          sg = Math.round((sg * ov.tint[1]) / 255);
-          sb = Math.round((sb * ov.tint[2]) / 255);
+      if (isMcrOverlay) {
+        mcrOverlays.push(drawEntry);
+      } else {
+        if (overflowsTop || overflowsLeft || overflowsRight) {
+          underlays.push(drawEntry);
         }
-
-        const di = (dy * outW + dx) * 4;
-        if (sa === 255 || outRgba[di + 3] === 0) {
-          outRgba[di] = sr;
-          outRgba[di + 1] = sg;
-          outRgba[di + 2] = sb;
-          outRgba[di + 3] = sa;
-        } else {
-          const inv = 255 - sa;
-          outRgba[di] = Math.round((sr * sa + outRgba[di] * inv) / 255);
-          outRgba[di + 1] = Math.round((sg * sa + outRgba[di + 1] * inv) / 255);
-          outRgba[di + 2] = Math.round((sb * sa + outRgba[di + 2] * inv) / 255);
-          outRgba[di + 3] = Math.min(255, sa + Math.round((outRgba[di + 3] * inv) / 255));
+        if (isMcFrontDome) {
+          mcTopDomeDraws.push(drawEntry);
         }
       }
     }
   }
 
-  // 2. Copy the official Habbo 64x110 PNG onto rows padTop..outH-1 so in-bounds pixels remain 100% exact
+  const padTop = Math.min(64, Math.max(0, -minTopY));
+  const padLeftRaw = Math.min(48, Math.max(0, -minLeftX));
+  const padRightRaw = Math.min(48, Math.max(0, maxRightX - (decoded.w - 1)));
+  // Pad symmetrically on left & right so the 64x110 avatar stays centered at outW / 2
+  const padX = Math.max(padLeftRaw, padRightRaw);
+
+  if (underlays.length === 0 && mcrOverlays.length === 0 && mcTopDomeDraws.length === 0) {
+    return pngBuf;
+  }
+
+  underlays.sort((a, b) => a.order - b.order);
+  mcrOverlays.sort((a, b) => a.order - b.order);
+
+  const outW = decoded.w + padX * 2;
+  const outH = decoded.h + padTop;
+  const outRgba = new Uint8Array(outW * outH * 4);
+
+  // 1. Draw uncropped underlay SWF parts across the expanded canvas
+  for (const ov of underlays) {
+    blendBitmap(outRgba, outW, outH, ov.bm, padX + ov.destX, padTop + ov.destY, ov.flipX, ov.tint);
+  }
+
+  // 2. Copy the official Habbo 64x110 PNG onto a working buffer and clip any tall hair/afro
+  // pixels poking strictly above the outer canopy ridge of an umbrella (mc / mcr)
+  const baseWork = new Uint8Array(decoded.rgba);
+  const domeSources = mcrOverlays.length > 0 && mcTopDomeDraws.length === 0
+    ? mcrOverlays
+    : mcTopDomeDraws;
+
+  if (domeSources.length > 0) {
+    const canopyTopByX = new Int32Array(decoded.w);
+    canopyTopByX.fill(10000);
+    // Ignore lower handle pieces (y >= 52 for mcr, y >= 38 for front-center mc)
+    const maxYCutoff = domeSources === mcTopDomeDraws ? 38 : 52;
+    for (const ov of domeSources) {
+      const bm = ov.bm;
+      for (let sy = 0; sy < bm.h; sy++) {
+        const baseY = ov.destY + sy;
+        if (baseY >= maxYCutoff) continue;
+        for (let sx = 0; sx < bm.w; sx++) {
+          const srcX = ov.flipX ? bm.w - 1 - sx : sx;
+          if (bm.rgba[(sy * bm.w + srcX) * 4 + 3] < 128) continue;
+          const baseX = ov.destX + sx;
+          if (baseX < 0 || baseX >= decoded.w) continue;
+          if (baseY < canopyTopByX[baseX]) {
+            canopyTopByX[baseX] = baseY;
+          }
+        }
+      }
+    }
+    for (let x = 0; x < decoded.w; x++) {
+      const limitY = canopyTopByX[x];
+      if (limitY === 10000) continue;
+      const clearEnd = Math.min(decoded.h, Math.max(0, limitY));
+      for (let y = 0; y < clearEnd; y++) {
+        const off = (y * decoded.w + x) * 4;
+        baseWork[off] = 0;
+        baseWork[off + 1] = 0;
+        baseWork[off + 2] = 0;
+        baseWork[off + 3] = 0;
+      }
+    }
+  }
+
   for (let y = 0; y < decoded.h; y++) {
     const srcOff = y * decoded.w * 4;
-    const dstOff = (y + padTop) * outW * 4;
-    outRgba.set(decoded.rgba.subarray(srcOff, srcOff + decoded.w * 4), dstOff);
+    const dstOff = ((y + padTop) * outW + padX) * 4;
+    for (let x = 0; x < decoded.w; x++) {
+      const si = srcOff + x * 4;
+      const sa = baseWork[si + 3];
+      if (sa === 0) continue;
+      const di = dstOff + x * 4;
+      if (sa === 255 || outRgba[di + 3] === 0) {
+        outRgba[di] = baseWork[si];
+        outRgba[di + 1] = baseWork[si + 1];
+        outRgba[di + 2] = baseWork[si + 2];
+        outRgba[di + 3] = sa;
+      } else {
+        const inv = 255 - sa;
+        outRgba[di] = Math.round((baseWork[si] * sa + outRgba[di] * inv) / 255);
+        outRgba[di + 1] = Math.round((baseWork[si + 1] * sa + outRgba[di + 1] * inv) / 255);
+        outRgba[di + 2] = Math.round((baseWork[si + 2] * sa + outRgba[di + 2] * inv) / 255);
+        outRgba[di + 3] = Math.min(255, sa + Math.round((outRgba[di + 3] * inv) / 255));
+      }
+    }
+  }
+
+  // 3. Draw official Habbo mcr outer-canopy / handle-front layers OVER the base avatar
+  // so the avatar is properly covered behind (d=0/6) and tucked under the canopy rim (d=1/2/4/5)
+  for (const ov of mcrOverlays) {
+    blendBitmap(outRgba, outW, outH, ov.bm, padX + ov.destX, padTop + ov.destY, ov.flipX, ov.tint);
   }
 
   return encodeRgbaPng(outW, outH, outRgba);
+}
+
+const clothingIconCache = new Map<string, Buffer>();
+const clothingIconInFlight = new Map<string, Promise<Buffer | null>>();
+const MAX_CLOTHING_ICON_CACHE = 1500;
+
+export async function renderStandaloneClothingIcon(
+  setType: string,
+  setId: string,
+  colorIds: string[] = []
+): Promise<Buffer | null> {
+  const stType = setType.trim().toLowerCase();
+  const cleanId = setId.trim();
+  if (!stType || !cleanId) return null;
+
+  const cleanColors = colorIds.map((c) => c.trim()).filter((c) => /^\d+$/.test(c));
+  const cacheKey = `${stType}:${cleanId}:${cleanColors.join('-')}`;
+  const cached = clothingIconCache.get(cacheKey);
+  if (cached) {
+    clothingIconCache.delete(cacheKey);
+    clothingIconCache.set(cacheKey, cached);
+    return cached;
+  }
+  const existing = clothingIconInFlight.get(cacheKey);
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const meta = await ensureAvatarMetadata();
+      if (!meta) return null;
+
+      const rawParts = meta.setParts.get(`${stType}:${cleanId}`);
+      if (!rawParts || rawParts.length === 0) return null;
+
+      // For Face ('hd') items, render head + eyes + face markings (exclude body/limbs)
+      const parts = stType === 'hd'
+        ? rawParts.filter((p) => p.type === 'hd' || p.type === 'ey' || p.type === 'fc')
+        : rawParts;
+      if (parts.length === 0) return null;
+
+      const palId = meta.setTypePalettes.get(stType) ?? '';
+      const palette = palId ? meta.palettes.get(palId) : undefined;
+      const defaultColor = palette ? palette.values().next().value ?? null : null;
+
+      const sortedParts = [...parts].sort((a, b) => a.index - b.index);
+      const draws: Array<{ destX: number; destY: number; bm: SwfBitmap; flipX: boolean; tint: [number, number, number] | null; minX: number; maxX: number; minY: number; maxY: number }> = [];
+
+      // Preferred front-facing directions for standalone item previews
+      const candidateDirs = stType === 'hr' || stType === 'ha' || stType === 'he' || stType === 'ea' || stType === 'fa' || stType === 'hd'
+        ? [2, 3, 1, 0, 7]
+        : [2, 3, 1, 0, 7];
+
+      let chosenDir = -1;
+      for (const d of candidateDirs) {
+        for (const part of sortedParts) {
+          const libId = resolveFigureMapLib(meta, part.type, stType, part.id);
+          if (!libId) continue;
+          const lib = await getSwfLib(meta.flashClientUrl, libId);
+          if (!lib) continue;
+          const asset = getTopPartAsset(lib, part.type, part.id, d, 'std', 0);
+          if (asset && asset.bm.w > 1 && asset.bm.h > 1) {
+            chosenDir = d;
+            break;
+          }
+        }
+        if (chosenDir >= 0) break;
+      }
+      if (chosenDir < 0) return null;
+
+      let canvasMinX = Number.POSITIVE_INFINITY;
+      let canvasMinY = Number.POSITIVE_INFINITY;
+      let canvasMaxX = Number.NEGATIVE_INFINITY;
+      let canvasMaxY = Number.NEGATIVE_INFINITY;
+
+      for (const part of sortedParts) {
+        const libId = resolveFigureMapLib(meta, part.type, stType, part.id);
+        if (!libId) continue;
+        const lib = await getSwfLib(meta.flashClientUrl, libId);
+        if (!lib) continue;
+        const asset = getTopPartAsset(lib, part.type, part.id, chosenDir, 'std', 0);
+        if (!asset || (asset.bm.w <= 1 && asset.bm.h <= 1)) continue;
+
+        const bounds = getOpaqueBounds(asset.bm);
+        if (!bounds) continue;
+
+        const destX = asset.flipX ? 64 + asset.ox - asset.bm.w : -asset.ox;
+        const destY = 100 - asset.oy;
+        const oxMin = asset.flipX ? asset.bm.w - 1 - bounds.maxX : bounds.minX;
+        const oxMax = asset.flipX ? asset.bm.w - 1 - bounds.minX : bounds.maxX;
+        const partMinX = destX + oxMin;
+        const partMaxX = destX + oxMax;
+        const partMinY = destY + bounds.minY;
+        const partMaxY = destY + bounds.maxY;
+
+        let tint: [number, number, number] | null = null;
+        if (part.colorable && palette) {
+          const cId = cleanColors[Math.max(0, part.colorIndex - 1)] ?? cleanColors[0];
+          tint = (cId ? palette.get(cId) : undefined) ?? defaultColor;
+        }
+
+        if (partMinX < canvasMinX) canvasMinX = partMinX;
+        if (partMinY < canvasMinY) canvasMinY = partMinY;
+        if (partMaxX > canvasMaxX) canvasMaxX = partMaxX;
+        if (partMaxY > canvasMaxY) canvasMaxY = partMaxY;
+
+        draws.push({
+          destX,
+          destY,
+          bm: asset.bm,
+          flipX: asset.flipX,
+          tint,
+          minX: partMinX,
+          maxX: partMaxX,
+          minY: partMinY,
+          maxY: partMaxY,
+        });
+      }
+
+      if (draws.length === 0 || !Number.isFinite(canvasMinX)) return null;
+
+      const pad = 2;
+      const outW = Math.max(1, Math.min(256, canvasMaxX - canvasMinX + 1 + pad * 2));
+      const outH = Math.max(1, Math.min(256, canvasMaxY - canvasMinY + 1 + pad * 2));
+      const outRgba = new Uint8Array(outW * outH * 4);
+
+      for (const dr of draws) {
+        blendBitmap(
+          outRgba,
+          outW,
+          outH,
+          dr.bm,
+          dr.destX - canvasMinX + pad,
+          dr.destY - canvasMinY + pad,
+          dr.flipX,
+          dr.tint
+        );
+      }
+
+      const png = encodeRgbaPng(outW, outH, outRgba);
+      if (clothingIconCache.size >= MAX_CLOTHING_ICON_CACHE) {
+        const oldest = clothingIconCache.keys().next().value;
+        if (oldest) clothingIconCache.delete(oldest);
+      }
+      clothingIconCache.set(cacheKey, png);
+      return png;
+    } catch {
+      return null;
+    } finally {
+      clothingIconInFlight.delete(cacheKey);
+    }
+  })();
+
+  clothingIconInFlight.set(cacheKey, task);
+  return task;
 }

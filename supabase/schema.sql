@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS rooms (
   owner_username TEXT NOT NULL,
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'Chat',
   floor_tiles JSONB NOT NULL,
   props_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   wall_color TEXT NOT NULL DEFAULT '#b2b4bc',

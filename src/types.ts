@@ -20,6 +20,16 @@ export type FacingDir = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export type AvatarAction = '' | 'wav' | 'sit' | 'lay' | 'dance' | 'dance2' | 'dance3' | 'dance4';
 export type ChatMode = 'say' | 'shout' | 'whisper';
+export type RoomCategory = 'Chat' | 'Games' | 'Build' | 'Event';
+export type FloorplanTool = 'tile' | 'wall-left' | 'wall-right' | 'door';
+export type FloorplanAction = 'add' | 'delete';
+
+export interface CustomWallsConfig {
+  addLeft: string[];
+  removeLeft: string[];
+  addRight: string[];
+  removeRight: string[];
+}
 
 export interface LoftProp {
   id: string;
@@ -62,6 +72,7 @@ export interface AccountUser {
   avatarColors: AvatarColors;
   credits: number;
   respectsReceived: number;
+  rank?: 'owner' | 'user';
   createdAt: number;
 }
 
@@ -123,6 +134,8 @@ export interface FurniSpriteFrameInfo {
   anchorY: number;
   width: number;
   height: number;
+  hasFrontLayer?: boolean;
+  depthBands?: number[];
 }
 
 export interface FurniSpriteMeta {
@@ -131,6 +144,12 @@ export interface FurniSpriteMeta {
   directions: number[];
   stateCount: number;
   frames: Record<string, FurniSpriteFrameInfo>;
+  item?: {
+    height?: number;
+    canStand?: boolean;
+    canSit?: boolean;
+    canLay?: boolean;
+  } | null;
 }
 
 export interface RoomRightEntry {
@@ -146,6 +165,7 @@ export interface NavigatorRoom {
   ownerUsername: string;
   name: string;
   description: string;
+  category: RoomCategory;
   accessMode: 'open' | 'locked';
   maxUsers: number;
   onlineCount: number;
@@ -184,6 +204,9 @@ export interface RemotePlayerState {
   typing: boolean;
   hasRights?: boolean;
   isOwner?: boolean;
+  isHotelOwner?: boolean;
+  isBot?: boolean;
+  botFreeWalk?: boolean;
 }
 
 export interface RoomInitPayload {
@@ -191,6 +214,7 @@ export interface RoomInitPayload {
   roomId: string;
   roomName: string;
   roomDescription: string;
+  roomCategory: RoomCategory;
   ownerId: string;
   ownerUsername: string;
   isOwner: boolean;
@@ -202,9 +226,12 @@ export interface RoomInitPayload {
   rightsList: RoomRightEntry[];
   players: RemotePlayerState[];
   floorTiles: string[];
+  doorTile?: GridPos | null;
+  customWalls?: CustomWallsConfig;
   furni: PlacedFurni[];
   propsEnabled: boolean;
   chatHistory: ChatMessageData[];
+  totalOnline: number;
 }
 
 export type ServerRealtimeEvent =
@@ -220,12 +247,14 @@ export type ServerRealtimeEvent =
   | { type: 'chat:message'; message: ChatMessageData }
   | { type: 'room:tile_added'; col: number; row: number }
   | { type: 'room:tile_removed'; col: number; row: number }
+  | { type: 'room:floorplan'; floorTiles: string[]; customWalls: CustomWallsConfig; doorTile: GridPos | null }
   | { type: 'room:props'; enabled: boolean }
-  | { type: 'room:settings'; name: string; description: string; wallColor: string; floorColor: string; accessMode: 'open' | 'locked'; maxUsers: number }
+  | { type: 'room:settings'; name: string; description: string; category: RoomCategory; wallColor: string; floorColor: string; accessMode: 'open' | 'locked'; maxUsers: number }
   | { type: 'room:rights'; rightsList: RoomRightEntry[] }
   | { type: 'furni:placed'; item: PlacedFurni }
   | { type: 'furni:updated'; item: PlacedFurni }
-  | { type: 'furni:removed'; id: string };
+  | { type: 'furni:removed'; id: string }
+  | { type: 'stats:online'; totalOnline: number };
 
 export type ClientRealtimeEvent =
   | {
@@ -254,6 +283,7 @@ export type ClientRealtimeEvent =
     }
   | { type: 'tile:add'; col: number; row: number }
   | { type: 'tile:remove'; col: number; row: number }
+  | { type: 'floorplan:sync'; floorTiles: string[]; customWalls: CustomWallsConfig; doorTile: GridPos | null }
   | { type: 'props:set'; enabled: boolean }
   | {
       type: 'furni:place';
@@ -268,7 +298,14 @@ export type ClientRealtimeEvent =
   | { type: 'furni:pickup'; id: string }
   | { type: 'room:rights_grant'; accountId: string }
   | { type: 'room:rights_revoke'; accountId: string }
-  | { type: 'room:kick'; targetId: string };
+  | { type: 'room:kick'; targetId: string }
+  | {
+      type: 'bot:update';
+      botId: string;
+      freeWalk?: boolean;
+      habboFigure?: string;
+      habboUsername?: string;
+    };
 
 export interface HabboColorEntry {
   id: string;
@@ -280,10 +317,12 @@ export interface HabboColorEntry {
 
 export interface HabboSetEntry {
   id: string;
+  name?: string;
   gender: 'M' | 'F' | 'U';
   club: number;
   colorable: boolean;
   colorCount: number;
+  partSig?: string;
 }
 
 export interface HabboSetTypeEntry {

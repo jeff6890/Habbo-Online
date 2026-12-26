@@ -24,6 +24,8 @@ import type {
   GameHandle,
   PlacedFurni,
   RemotePlayerState,
+  RoomCategory,
+  RoomRightEntry,
   ServerRealtimeEvent,
 } from './types';
 import { HabboWardrobeController, lookupHabboUser } from './wardrobe';
@@ -62,8 +64,16 @@ async function bootstrap(): Promise<void> {
 
   // DOM References
   const titleOverlay = document.getElementById('title-overlay') as HTMLDivElement;
-  const startBtn = document.getElementById('start-btn') as HTMLButtonElement;
-  const titleAccountBtn = document.getElementById('title-account-btn') as HTMLButtonElement;
+  const titleAuthTabLogin = document.getElementById('title-auth-tab-login') as HTMLButtonElement;
+  const titleAuthTabRegister = document.getElementById('title-auth-tab-register') as HTMLButtonElement;
+  const titleAuthForm = document.getElementById('title-auth-form') as HTMLFormElement;
+  const titleAuthUsername = document.getElementById('title-auth-username') as HTMLInputElement;
+  const titleAuthPassword = document.getElementById('title-auth-password') as HTMLInputElement;
+  const titleAuthHabboRow = document.getElementById('title-auth-habbo-row') as HTMLDivElement;
+  const titleAuthHabbo = document.getElementById('title-auth-habbo') as HTMLInputElement;
+  const titleAuthStatus = document.getElementById('title-auth-status') as HTMLDivElement;
+  const titleAuthSubmitBtn = document.getElementById('title-auth-submit-btn') as HTMLButtonElement;
+  let titleAuthMode: 'login' | 'register' = 'login';
   const uiOverlay = document.getElementById('ui-overlay') as HTMLDivElement;
   const habboSidebar = document.getElementById('habbo-sidebar') as HTMLElement;
   const sidebarDragHandle = document.getElementById('sidebar-drag-handle') as HTMLDivElement;
@@ -87,7 +97,9 @@ async function bootstrap(): Promise<void> {
   const navigatorModal = document.getElementById('navigator-modal') as HTMLDivElement;
   const furniModal = document.getElementById('furni-modal') as HTMLDivElement;
   const roomTitleText = document.getElementById('room-title-text') as HTMLSpanElement;
+  const roomVisitorsBadge = document.getElementById('room-visitors-badge') as HTMLSpanElement;
   const onlineBadge = document.getElementById('online-badge') as HTMLSpanElement;
+  let totalOnlineCount = 1;
 
   const accountBtn = document.getElementById('account-btn') as HTMLButtonElement;
   const roomsBtn = document.getElementById('rooms-btn') as HTMLButtonElement;
@@ -100,21 +112,26 @@ async function bootstrap(): Promise<void> {
   const historyClear = document.getElementById('history-clear') as HTMLButtonElement;
   const historyClose = document.getElementById('history-close') as HTMLButtonElement;
   const looksBtn = document.getElementById('looks-btn') as HTMLButtonElement;
-  const habboBtn = document.getElementById('habbo-btn') as HTMLButtonElement;
   const customizePanel = document.getElementById('customize-panel') as HTMLDivElement;
   const customizeRows = document.getElementById('customize-rows') as HTMLDivElement;
   const customizeClose = document.getElementById('customize-close') as HTMLButtonElement;
   const customizeReset = document.getElementById('customize-reset') as HTMLButtonElement;
-  const habboTitleInput = document.getElementById('habbo-title-input') as HTMLInputElement;
-  const habboTitleLoad = document.getElementById('habbo-title-load') as HTMLButtonElement;
-  const habboTitleStatus = document.getElementById('habbo-title-status') as HTMLDivElement;
   const habboPanelInput = document.getElementById('habbo-panel-input') as HTMLInputElement;
   const habboPanelLoad = document.getElementById('habbo-panel-load') as HTMLButtonElement;
   const habboPanelClear = document.getElementById('habbo-panel-clear') as HTMLButtonElement;
   const habboPanelStatus = document.getElementById('habbo-panel-status') as HTMLDivElement;
+  const roomsControlsSection = document.getElementById('rooms-controls-section') as HTMLDivElement;
   const expandBtn = document.getElementById('expand-btn') as HTMLButtonElement;
+  const rightsBtn = document.getElementById('rights-btn') as HTMLButtonElement;
+  const roomSettingsBtn = document.getElementById('room-settings-btn') as HTMLButtonElement;
   const buildHint = document.getElementById('build-hint') as HTMLDivElement;
-  const propsBtn = document.getElementById('props-btn') as HTMLButtonElement;
+  const fpHelpText = document.getElementById('fp-help-text') as HTMLDivElement;
+  const fpActionSep = document.getElementById('fp-action-sep') as HTMLSpanElement;
+  const fpActionAddBtn = document.getElementById('fp-action-add') as HTMLButtonElement;
+  const fpActionDeleteBtn = document.getElementById('fp-action-delete') as HTMLButtonElement;
+  const fpUndoBtn = document.getElementById('fp-undo-btn') as HTMLButtonElement;
+  const fpCloseBtn = document.getElementById('fp-close-btn') as HTMLButtonElement;
+  const fpToolBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-fp-tool]'));
   const muteBtn = document.getElementById('mute-btn') as HTMLButtonElement;
 
   const avatarActionMenu = document.getElementById('avatar-action-menu') as HTMLDivElement;
@@ -122,6 +139,11 @@ async function bootstrap(): Promise<void> {
   const avatarMenuSelfActions = document.getElementById('avatar-menu-self-actions') as HTMLDivElement;
   const avatarMenuRemoteActions = document.getElementById('avatar-menu-remote-actions') as HTMLDivElement;
   const avatarMenuWhisperBtn = document.getElementById('avatar-menu-whisper') as HTMLButtonElement;
+  const avatarMenuRightsBtn = document.getElementById('avatar-menu-rights') as HTMLButtonElement;
+  const avatarMenuBotActions = document.getElementById('avatar-menu-bot-actions') as HTMLDivElement;
+  const avatarMenuBotFreewalkBtn = document.getElementById('avatar-menu-bot-freewalk') as HTMLButtonElement;
+  const avatarMenuBotLookBtn = document.getElementById('avatar-menu-bot-look') as HTMLButtonElement;
+  const avatarMenuBotMuteBtn = document.getElementById('avatar-menu-bot-mute') as HTMLButtonElement;
   const avatarMenuClose = document.getElementById('avatar-menu-close') as HTMLButtonElement;
   const avatarMenuButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>('[data-avatar-action]')
@@ -181,6 +203,11 @@ async function bootstrap(): Promise<void> {
   const looksClub = document.getElementById('looks-club') as HTMLSelectElement;
   const looksSearch = document.getElementById('looks-search') as HTMLInputElement;
   const looksGrid = document.getElementById('looks-grid') as HTMLDivElement;
+  const looksFooterInfo = document.getElementById('looks-footer-info') as HTMLSpanElement;
+  const looksPager = document.getElementById('looks-pager') as HTMLDivElement;
+  const looksPrevBtn = document.getElementById('looks-prev-btn') as HTMLButtonElement;
+  const looksPageInfo = document.getElementById('looks-page-info') as HTMLSpanElement;
+  const looksNextBtn = document.getElementById('looks-next-btn') as HTMLButtonElement;
   const looksColorHead = document.getElementById('looks-color-head') as HTMLDivElement;
   const looksColorC1 = document.getElementById('looks-color-c1') as HTMLButtonElement;
   const looksColorC2 = document.getElementById('looks-color-c2') as HTMLButtonElement;
@@ -205,6 +232,7 @@ async function bootstrap(): Promise<void> {
   const profileStatus = document.getElementById('profile-status') as HTMLDivElement;
   const accountMyRoomBtn = document.getElementById('account-myroom-btn') as HTMLButtonElement;
   const accountLogoutBtn = document.getElementById('account-logout-btn') as HTMLButtonElement;
+  const cameraFollowToggle = document.getElementById('camera-follow-toggle') as HTMLButtonElement;
 
   // Friends Modal
   const friendsModal = document.getElementById('friends-modal') as HTMLDivElement;
@@ -212,6 +240,49 @@ async function bootstrap(): Promise<void> {
   const friendsAddInput = document.getElementById('friends-add-input') as HTMLInputElement;
   const friendsAddBtn = document.getElementById('friends-add-btn') as HTMLButtonElement;
   const friendsList = document.getElementById('friends-list') as HTMLDivElement;
+
+  // Room Rights Modal
+  const rightsModal = document.getElementById('rights-modal') as HTMLDivElement;
+  const rightsClose = document.getElementById('rights-close') as HTMLButtonElement;
+  const rightsSearchInput = document.getElementById('rights-search-input') as HTMLInputElement;
+  const rightsSearchGrantBtn = document.getElementById('rights-search-grant-btn') as HTMLButtonElement;
+  const rightsRoomUsersList = document.getElementById('rights-room-users-list') as HTMLDivElement;
+  const rightsHoldersList = document.getElementById('rights-holders-list') as HTMLDivElement;
+
+  // Room Settings Modal
+  const roomSettingsModal = document.getElementById('room-settings-modal') as HTMLDivElement;
+  const roomSettingsClose = document.getElementById('room-settings-close') as HTMLButtonElement;
+  const roomSettingsForm = document.getElementById('room-settings-form') as HTMLFormElement;
+  const roomSettingsNameInput = document.getElementById('room-settings-name-input') as HTMLInputElement;
+  const roomSettingsDescInput = document.getElementById('room-settings-desc-input') as HTMLInputElement;
+  const roomSettingsCategorySelect = document.getElementById(
+    'room-settings-category-select'
+  ) as HTMLSelectElement;
+  const roomSettingsAccessSelect = document.getElementById(
+    'room-settings-access-select'
+  ) as HTMLSelectElement;
+  const roomSettingsMaxSelect = document.getElementById(
+    'room-settings-max-select'
+  ) as HTMLSelectElement;
+  const roomSettingsWallInput = document.getElementById('room-settings-wall-input') as HTMLInputElement;
+  const roomSettingsFloorInput = document.getElementById('room-settings-floor-input') as HTMLInputElement;
+  const roomSettingsStatus = document.getElementById('room-settings-status') as HTMLDivElement;
+  const roomSettingsRightsInput = document.getElementById(
+    'room-settings-rights-input'
+  ) as HTMLInputElement;
+  const roomSettingsRightsGrantBtn = document.getElementById(
+    'room-settings-rights-grant'
+  ) as HTMLButtonElement;
+  const roomSettingsRightsList = document.getElementById(
+    'room-settings-rights-list'
+  ) as HTMLDivElement;
+  let currentRoomMeta = {
+    description: '',
+    accessMode: 'open' as 'open' | 'locked',
+    maxUsers: 25,
+    wallColor: '#b2b4bc',
+    floorColor: '#99986c',
+  };
 
   const STYLE_PARTS: { part: AvatarColorPart; label: string }[] = [
     { part: 'hair', label: 'Hair' },
@@ -234,6 +305,7 @@ async function bootstrap(): Promise<void> {
   let selectedFurni: PlacedFurni | null = null;
   let inspectedPlayer: RemotePlayerState | 'self' | null = null;
   let avatarMenuTarget: RemotePlayerState | 'self' | null = null;
+  let currentRoomRightsList: RoomRightEntry[] = [];
   let toastTimer: number | null = null;
   const latestAvatarAnchors = new Map<string, { x: number; y: number }>();
 
@@ -250,6 +322,12 @@ async function bootstrap(): Promise<void> {
   };
 
   const syncDockProxyStates = () => {
+    accountBtn.classList.toggle('active', accountModal.classList.contains('open'));
+    looksBtn.classList.toggle('active', looksModal.classList.contains('open'));
+    historyBtn.classList.toggle('active', historyPanel.classList.contains('open'));
+    furniBtn.classList.toggle('active', furniModal.classList.contains('open'));
+    roomsBtn.classList.toggle('active', navigatorModal.classList.contains('open'));
+    friendsBtn.classList.toggle('active', friendsModal.classList.contains('open'));
     for (const btn of dockProxyButtons) {
       const targetId = btn.dataset.proxyClick;
       if (!targetId) continue;
@@ -267,25 +345,31 @@ async function bootstrap(): Promise<void> {
   };
 
   const updateOnlineBadge = () => {
-    const count = loftScene.getOnlineCount();
+    const roomCount = loftScene.getOnlineCount();
+    const overallCount = Math.max(roomCount, totalOnlineCount);
     sidebarConnEmblem.classList.toggle('online', isWsConnected);
     sidebarConnEmblem.title = isWsConnected ? 'Connected' : 'Reconnecting...';
+    roomVisitorsBadge.textContent = isWsConnected ? `${roomCount} in room` : '0 in room';
     onlineBadge.classList.toggle('offline', !isWsConnected);
-    onlineBadge.textContent = isWsConnected ? `${count} online` : 'reconnecting...';
-    roomTitleText.textContent = loftScene.getRoomName() || 'Quiet Corner Loft';
+    onlineBadge.textContent = isWsConnected ? `${overallCount} online` : 'reconnecting...';
+    roomTitleText.textContent = loftScene.getRoomName() || 'Hubbo Hotel';
   };
 
   const updateRightsUI = () => {
-    const hasRights = loftScene.getHasRights();
-    expandBtn.disabled = !hasRights;
-    propsBtn.disabled = !hasRights;
-    expandBtn.title = hasRights
-      ? 'Toggle Expand Room mode (B)'
-      : 'Room rights required to expand floorplan';
-    propsBtn.title = hasRights
-      ? 'Toggle loft obstacles for A* pathfinding'
-      : 'Room rights required to toggle props';
+    const isOwner = loftScene.getIsOwner();
+    roomsControlsSection.style.display = isOwner ? '' : 'none';
+    expandBtn.disabled = !isOwner;
+    rightsBtn.disabled = !isOwner;
+    roomSettingsBtn.disabled = !isOwner;
+    expandBtn.title = isOwner
+      ? 'Toggle Floorplan editor (B)'
+      : 'Only the room owner can edit the floorplan';
+    if (!isOwner) {
+      rightsModal.classList.remove('open');
+      roomSettingsModal.classList.remove('open');
+    }
     updateBuildUI();
+    updateFurniBarUI(selectedFurni);
   };
 
   const updateChatModeUI = () => {
@@ -328,6 +412,58 @@ async function bootstrap(): Promise<void> {
   const getActiveMenuTargetId = (): string | null =>
     avatarMenuTarget === 'self' ? 'self' : avatarMenuTarget ? avatarMenuTarget.id : null;
 
+  const MUTED_BOTS_KEY = 'hubbo_muted_bots';
+  const loadMutedBots = (): Set<string> => {
+    try {
+      const raw = localStorage.getItem(MUTED_BOTS_KEY);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+    } catch {
+      return new Set();
+    }
+  };
+  const mutedBotIds = loadMutedBots();
+  const saveMutedBots = () => {
+    try {
+      localStorage.setItem(MUTED_BOTS_KEY, JSON.stringify(Array.from(mutedBotIds)));
+    } catch {
+      // Ignore storage failures
+    }
+  };
+  let editingBotTargetId: string | null = null;
+  const isLocalHotelOwner = (): boolean =>
+    currentUser?.rank === 'owner' || currentUser?.username?.toLowerCase() === 'playboy';
+  const isBotTarget = (target: RemotePlayerState): boolean =>
+    Boolean(target.isBot || target.id.startsWith('bot-'));
+
+  const syncAvatarMenuRemoteActions = (target: RemotePlayerState) => {
+    avatarMenuName.textContent = target.nickname || 'Guest';
+    if (isBotTarget(target)) {
+      const owner = isLocalHotelOwner();
+      avatarMenuBotFreewalkBtn.style.display = owner ? '' : 'none';
+      avatarMenuBotLookBtn.style.display = owner ? '' : 'none';
+      if (owner) {
+        const walking = Boolean(target.botFreeWalk);
+        avatarMenuBotFreewalkBtn.textContent = walking ? 'Free walk: On' : 'Free walk: Off';
+        avatarMenuBotFreewalkBtn.classList.toggle('active', walking);
+      }
+      const isMuted = mutedBotIds.has(target.id);
+      avatarMenuBotMuteBtn.textContent = isMuted ? 'Unmute' : 'Mute';
+      avatarMenuBotMuteBtn.classList.toggle('active', isMuted);
+      return;
+    }
+    const canManageRights = loftScene.getIsOwner() && !target.isOwner;
+    avatarMenuRightsBtn.style.display = canManageRights ? '' : 'none';
+    if (canManageRights) {
+      const hasRights =
+        Boolean(target.hasRights) ||
+        (Boolean(target.accountId) &&
+          currentRoomRightsList.some((r) => r.accountId === target.accountId));
+      avatarMenuRightsBtn.textContent = hasRights ? 'Remove Rights' : 'Give Rights';
+    }
+  };
+
   const openAvatarMenu = (target: RemotePlayerState | 'self' | null) => {
     avatarMenuTarget = target;
     const open = target !== null;
@@ -336,12 +472,21 @@ async function bootstrap(): Promise<void> {
       avatarMenuSelfActions.style.display = 'flex';
       avatarMenuSelfActions.style.flexDirection = 'column';
       avatarMenuRemoteActions.style.display = 'none';
+      avatarMenuBotActions.style.display = 'none';
+      avatarMenuRightsBtn.style.display = 'none';
       updateEmoteButtonsUI();
-    } else if (target) {
-      avatarMenuName.textContent = target.nickname || 'Guest';
+    } else if (target && isBotTarget(target)) {
       avatarMenuSelfActions.style.display = 'none';
+      avatarMenuRemoteActions.style.display = 'none';
+      avatarMenuBotActions.style.display = 'flex';
+      avatarMenuBotActions.style.flexDirection = 'column';
+      syncAvatarMenuRemoteActions(target);
+    } else if (target) {
+      avatarMenuSelfActions.style.display = 'none';
+      avatarMenuBotActions.style.display = 'none';
       avatarMenuRemoteActions.style.display = 'flex';
       avatarMenuRemoteActions.style.flexDirection = 'column';
+      syncAvatarMenuRemoteActions(target);
     }
     avatarActionMenu.classList.toggle('open', open);
     const targetId = getActiveMenuTargetId();
@@ -382,7 +527,9 @@ async function bootstrap(): Promise<void> {
           ? toLocalHabboProxyUrl(buildHabboAvatarUrl(look, 0, false))
           : 'assets/sprites/avatar/idle_se.png';
       playerCardName.textContent = currentUser?.username || loftScene.getNickname();
-      playerCardRole.textContent = loftScene.getIsOwner()
+      playerCardRole.textContent = isLocalHotelOwner()
+        ? 'Hotel Owner'
+        : loftScene.getIsOwner()
         ? 'Room Owner'
         : loftScene.getHasRights()
         ? 'Room Rights'
@@ -414,7 +561,11 @@ async function bootstrap(): Promise<void> {
         ? toLocalHabboProxyUrl(buildHabboAvatarUrl(look, 0, false))
         : 'assets/sprites/avatar/idle_se.png';
     playerCardName.textContent = latest.nickname;
-    playerCardRole.textContent = latest.isOwner
+    playerCardRole.textContent = isBotTarget(latest)
+      ? 'Hotel Manager Bot'
+      : latest.isHotelOwner
+      ? 'Hotel Owner'
+      : latest.isOwner
       ? 'Room Owner'
       : latest.hasRights
       ? 'Room Rights'
@@ -432,7 +583,7 @@ async function bootstrap(): Promise<void> {
     cardRightsBtn.style.display = showRights ? '' : 'none';
     cardRightsBtn.textContent = latest.hasRights ? 'Remove Rights' : 'Give Rights';
     cardKickBtn.style.display =
-      loftScene.getHasRights() && loftScene.getRoomId() !== 'loft-main' && !latest.isOwner
+      loftScene.getIsOwner() && loftScene.getRoomId() !== 'loft-main' && !latest.isOwner
         ? ''
         : 'none';
     playerCard.classList.add('open');
@@ -443,8 +594,6 @@ async function bootstrap(): Promise<void> {
       sidebarAccountTitle.textContent = currentUser.username;
       sidebarAccountSub.textContent = `Credits: ${currentUser.credits.toLocaleString()} · Respects: ${currentUser.respectsReceived}`;
       sidebarMotto.textContent = currentUser.motto || '(No motto set)';
-      accountBtn.classList.add('active');
-      titleAccountBtn.textContent = `Signed in: ${currentUser.username}`;
       nameBtn.textContent = currentUser.username;
       nameBtn.title = 'Signed-in account username';
       accountAuthView.style.display = 'none';
@@ -455,11 +604,9 @@ async function bootstrap(): Promise<void> {
     } else {
       sidebarAccountTitle.textContent = 'Account';
       sidebarAccountSub.textContent = 'Sign in or register';
-      sidebarMotto.textContent = 'Guest mode';
-      accountBtn.classList.remove('active');
-      titleAccountBtn.textContent = 'Sign In / Register';
+      sidebarMotto.textContent = 'Not signed in';
       nameBtn.textContent = loftScene.getNickname();
-      nameBtn.title = 'Change display name';
+      nameBtn.title = 'Account required';
       accountAuthView.style.display = 'flex';
       accountProfileView.style.display = 'none';
     }
@@ -538,19 +685,43 @@ async function bootstrap(): Promise<void> {
       : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
   };
 
-  const updatePropsUI = () => {
-    const enabled = loftScene.getPropsEnabled();
-    const labelEl = propsBtn.querySelector('.sb-tile-label');
-    if (labelEl) labelEl.textContent = enabled ? 'Props: On' : 'Props: Off';
-    propsBtn.classList.toggle('active', enabled);
-  };
-
   const updateBuildUI = () => {
     const enabled = loftScene.getBuildMode();
     const labelEl = expandBtn.querySelector('.sb-tile-label');
-    if (labelEl) labelEl.textContent = enabled ? 'Expand: On' : 'Expand: Off';
+    if (labelEl) labelEl.textContent = enabled ? 'Floorplan: On' : 'Floorplan: Off';
     expandBtn.classList.toggle('build-active', enabled);
     buildHint.classList.toggle('visible', enabled && !habboSidebar.classList.contains('hidden-hud'));
+
+    const tool = loftScene.getFloorplanTool();
+    const action = loftScene.getFloorplanAction();
+    const undoCount = loftScene.getFloorplanUndoCount();
+
+    for (const btn of fpToolBtns) {
+      btn.classList.toggle('active', btn.dataset.fpTool === tool);
+    }
+    const isDoor = tool === 'door';
+    fpActionSep.style.display = isDoor ? 'none' : '';
+    fpActionAddBtn.style.display = isDoor ? 'none' : '';
+    fpActionDeleteBtn.style.display = isDoor ? 'none' : '';
+    fpActionAddBtn.classList.toggle('active-add', action === 'add');
+    fpActionDeleteBtn.classList.toggle('active-delete', action === 'delete');
+    fpUndoBtn.disabled = undoCount === 0;
+    fpUndoBtn.textContent = undoCount > 0 ? `Undo (${undoCount})` : 'Undo';
+
+    if (tool === 'door') {
+      fpHelpText.textContent = 'Floorplan • Door: Click any floor tile to set the doorway & spawn tile';
+    } else if (tool === 'wall-left' || tool === 'wall-right') {
+      const sideLabel = tool === 'wall-left' ? 'left' : 'right';
+      fpHelpText.textContent =
+        action === 'add'
+          ? `Floorplan • Wall (${sideLabel}): Click/drag or Shift+drag tiles to add ${sideLabel} walls`
+          : `Floorplan • Wall (${sideLabel}): Click/drag or Shift+drag tiles to delete ${sideLabel} walls`;
+    } else {
+      fpHelpText.textContent =
+        action === 'add'
+          ? 'Floorplan • Tiles: Click/drag empty space to add • Shift+drag rectangle to add • Click/drag placed tile to delete'
+          : 'Floorplan • Tiles: Click/drag or Shift+drag placed tiles to delete';
+    }
   };
 
   // Real-time WebSocket client
@@ -567,14 +738,26 @@ async function bootstrap(): Promise<void> {
             updateFurniBarUI(null);
           }
           loftScene.applyRoomSync(event.payload);
-          navigatorCtrl.syncRoomState(event.payload);
+          totalOnlineCount = event.payload.totalOnline ?? loftScene.getOnlineCount();
+          currentRoomRightsList = event.payload.rightsList;
+          currentRoomMeta = {
+            description: event.payload.roomDescription || '',
+            accessMode: event.payload.accessMode || 'open',
+            maxUsers: event.payload.maxUsers || 25,
+            wallColor: event.payload.wallColor || '#b2b4bc',
+            floorColor: event.payload.floorColor || '#99986c',
+          };
+          if (roomSettingsModal.classList.contains('open')) {
+            populateRoomSettingsModal();
+          }
           for (const msg of event.payload.chatHistory) {
+            if (msg.senderId && mutedBotIds.has(msg.senderId)) continue;
             appendChatHistoryEntry(msg);
           }
-          updatePropsUI();
           updateRightsUI();
           updateOnlineBadge();
           updateEmoteButtonsUI();
+          renderRoomRightsPanel();
           break;
         }
         case 'error': {
@@ -596,7 +779,7 @@ async function bootstrap(): Promise<void> {
             avatarMenuTarget.id === event.player.id
           ) {
             avatarMenuTarget = event.player;
-            avatarMenuName.textContent = event.player.nickname || 'Guest';
+            syncAvatarMenuRemoteActions(event.player);
           }
           if (
             inspectedPlayer &&
@@ -604,6 +787,9 @@ async function bootstrap(): Promise<void> {
             inspectedPlayer.id === event.player.id
           ) {
             updatePlayerCardUI();
+          }
+          if (rightsModal.classList.contains('open')) {
+            renderRoomRightsPanel();
           }
           break;
         }
@@ -626,6 +812,9 @@ async function bootstrap(): Promise<void> {
             whisperTarget = null;
             updateChatModeUI();
           }
+          if (rightsModal.classList.contains('open')) {
+            renderRoomRightsPanel();
+          }
           break;
         }
         case 'player:moved': {
@@ -645,6 +834,9 @@ async function bootstrap(): Promise<void> {
           if (msg.clientMsgId && seenChatKeys.has(`c:${msg.clientMsgId}`)) {
             break;
           }
+          if (msg.senderId && mutedBotIds.has(msg.senderId)) {
+            break;
+          }
           loftScene.receiveRemoteChat(msg);
           break;
         }
@@ -656,25 +848,56 @@ async function bootstrap(): Promise<void> {
           loftScene.removeTile(event.col, event.row, false, true);
           break;
         }
+        case 'room:floorplan': {
+          loftScene.applyFloorplanSync({
+            floorTiles: event.floorTiles,
+            customWalls: event.customWalls,
+            doorTile: event.doorTile,
+          });
+          break;
+        }
         case 'room:props': {
           loftScene.setPropsEnabled(event.enabled, true);
-          updatePropsUI();
           break;
         }
         case 'room:settings': {
           loftScene.applyRoomSettings(event);
-          navigatorCtrl.syncSettingsUpdate(event);
+          currentRoomMeta = {
+            description: event.description || '',
+            accessMode: event.accessMode || 'open',
+            maxUsers: event.maxUsers || 25,
+            wallColor: event.wallColor || '#b2b4bc',
+            floorColor: event.floorColor || '#99986c',
+          };
           roomTitleText.textContent = event.name;
+          if (roomSettingsModal.classList.contains('open')) {
+            populateRoomSettingsModal();
+          }
           break;
         }
         case 'room:rights': {
-          navigatorCtrl.updateRightsList(event.rightsList);
+          currentRoomRightsList = event.rightsList;
+          renderRoomSettingsRightsList();
           if (currentUser) {
             const has =
               loftScene.getIsOwner() ||
               event.rightsList.some((r) => r.accountId === currentUser?.id);
             loftScene.setLocalRights(loftScene.getIsOwner(), has);
             updateRightsUI();
+          }
+          if (avatarMenuTarget && avatarMenuTarget !== 'self') {
+            const targetAccountId = avatarMenuTarget.accountId;
+            const nextHas = Boolean(
+              targetAccountId &&
+                event.rightsList.some((r) => r.accountId === targetAccountId)
+            );
+            avatarMenuTarget = { ...avatarMenuTarget, hasRights: nextHas };
+            if (avatarActionMenu.classList.contains('open')) {
+              syncAvatarMenuRemoteActions(avatarMenuTarget);
+            }
+          }
+          if (rightsModal.classList.contains('open')) {
+            renderRoomRightsPanel();
           }
           break;
         }
@@ -690,6 +913,11 @@ async function bootstrap(): Promise<void> {
         case 'furni:removed': {
           loftScene.removePlacedFurni(event.id);
           void furniCatalog.refreshInventory();
+          break;
+        }
+        case 'stats:online': {
+          totalOnlineCount = event.totalOnline;
+          updateOnlineBadge();
           break;
         }
       }
@@ -746,7 +974,10 @@ async function bootstrap(): Promise<void> {
     sortSelect: document.getElementById('furni-sort') as HTMLSelectElement,
     gridEl: document.getElementById('furni-grid') as HTMLDivElement,
     footerInfoEl: document.getElementById('furni-footer-info') as HTMLDivElement,
-    loadMoreBtn: document.getElementById('furni-load-more') as HTMLButtonElement,
+    pagerEl: document.getElementById('furni-pager') as HTMLDivElement,
+    prevBtn: document.getElementById('furni-prev-btn') as HTMLButtonElement,
+    pageInfoEl: document.getElementById('furni-page-info') as HTMLSpanElement,
+    nextBtn: document.getElementById('furni-next-btn') as HTMLButtonElement,
     isSignedIn: () => currentUser !== null,
     onRequireAuth: (message) => openAccountModal(message),
     onStartPlacement: (draft) => {
@@ -770,7 +1001,6 @@ async function bootstrap(): Promise<void> {
       all: document.getElementById('nav-tab-all') as HTMLButtonElement,
       mine: document.getElementById('nav-tab-mine') as HTMLButtonElement,
       create: document.getElementById('nav-tab-create') as HTMLButtonElement,
-      settings: document.getElementById('nav-tab-settings') as HTMLButtonElement,
     },
     listPane: document.getElementById('nav-list-pane') as HTMLDivElement,
     searchInput: document.getElementById('nav-search') as HTMLInputElement,
@@ -783,18 +1013,6 @@ async function bootstrap(): Promise<void> {
     createAccessSelect: document.getElementById('nav-create-access') as HTMLSelectElement,
     createSizeSelect: document.getElementById('nav-create-size') as HTMLSelectElement,
     createStatusEl: document.getElementById('nav-create-status') as HTMLDivElement,
-    settingsPane: document.getElementById('nav-settings-pane') as HTMLDivElement,
-    settingsForm: document.getElementById('nav-settings-form') as HTMLFormElement,
-    settingsNameInput: document.getElementById('nav-set-name') as HTMLInputElement,
-    settingsDescInput: document.getElementById('nav-set-desc') as HTMLInputElement,
-    settingsAccessSelect: document.getElementById('nav-set-access') as HTMLSelectElement,
-    settingsMaxSelect: document.getElementById('nav-set-max') as HTMLSelectElement,
-    settingsWallColor: document.getElementById('nav-set-wall') as HTMLInputElement,
-    settingsFloorColor: document.getElementById('nav-set-floor') as HTMLInputElement,
-    settingsStatusEl: document.getElementById('nav-settings-status') as HTMLDivElement,
-    rightsGrantInput: document.getElementById('nav-rights-input') as HTMLInputElement,
-    rightsGrantBtn: document.getElementById('nav-rights-grant') as HTMLButtonElement,
-    rightsListEl: document.getElementById('nav-rights-list') as HTMLDivElement,
     isSignedIn: () => currentUser !== null,
     getCurrentRoomId: () => loftScene.getRoomId(),
     onEnterRoom: (roomId) => enterRoom(roomId),
@@ -842,6 +1060,12 @@ async function bootstrap(): Promise<void> {
     },
     onTileRemove: (col, row) => {
       realtime.send({ type: 'tile:remove', col, row });
+    },
+    onFloorplanSync: (floorTiles, customWalls, doorTile) => {
+      realtime.send({ type: 'floorplan:sync', floorTiles, customWalls, doorTile });
+    },
+    onFloorplanStateChange: () => {
+      updateBuildUI();
     },
     onPropsChange: (enabled) => {
       realtime.send({ type: 'props:set', enabled });
@@ -947,21 +1171,16 @@ async function bootstrap(): Promise<void> {
   const setHabboStatusUI = (text: string, state: 'idle' | 'ok' | 'err' = 'idle') => {
     habboPanelStatus.textContent = text;
     habboPanelStatus.className = `habbo-status${state === 'idle' ? '' : ` ${state}`}`;
-    habboTitleStatus.textContent = state === 'idle' ? '' : text;
-    habboTitleStatus.className = `habbo-title-status${state === 'idle' ? '' : ` ${state}`}`;
   };
 
   const syncHabboUI = () => {
     const activeUser = loftScene.getHabboUsername();
     const activeFigure = loftScene.getHabboFigure();
     const hasLook = activeUser.length > 0 || activeFigure.length > 0;
-    habboBtn.classList.toggle('active', activeUser.length > 0);
-    looksBtn.classList.toggle('active', activeFigure.length > 0);
     syncDockProxyStates();
     updateSidebarAvatar();
     if (activeUser) {
       habboPanelInput.value = activeUser;
-      habboTitleInput.value = activeUser;
       setHabboStatusUI(`Loaded: ${activeUser}`, 'ok');
     } else if (activeFigure) {
       setHabboStatusUI('Custom wardrobe look active', 'ok');
@@ -997,15 +1216,12 @@ async function bootstrap(): Promise<void> {
       saveSetting('habbo_username', '');
       saveSetting('habbo_figure', '');
       habboPanelInput.value = '';
-      habboTitleInput.value = '';
       syncHabboUI();
       broadcastProfile();
       return true;
     }
 
     setHabboStatusUI(`Loading ${clean}...`, 'idle');
-    habboTitleStatus.textContent = `Loading ${clean}...`;
-    habboTitleStatus.className = 'habbo-title-status';
 
     const [ok, userData] = await Promise.all([
       loftScene.setHabboUsername(clean),
@@ -1025,7 +1241,6 @@ async function bootstrap(): Promise<void> {
       return true;
     }
 
-    habboBtn.classList.toggle('active', loftScene.getHabboUsername().length > 0);
     setHabboStatusUI(`Could not load "${clean}"`, 'err');
     return false;
   };
@@ -1063,11 +1278,31 @@ async function bootstrap(): Promise<void> {
     clubSelect: looksClub,
     searchInput: looksSearch,
     gridEl: looksGrid,
+    footerInfoEl: looksFooterInfo,
+    pagerEl: looksPager,
+    prevBtn: looksPrevBtn,
+    pageInfoEl: looksPageInfo,
+    nextBtn: looksNextBtn,
     colorHeaderEl: looksColorHead,
     colorChannel1Btn: looksColorC1,
     colorChannel2Btn: looksColorC2,
     paletteEl: looksPalette,
     onApplyLook: async (figure, linkedUsername = '') => {
+      if (editingBotTargetId) {
+        const botId = editingBotTargetId;
+        editingBotTargetId = null;
+        looksApply.textContent = 'Wear Look';
+        realtime.send({
+          type: 'bot:update',
+          botId,
+          habboFigure: figure,
+          habboUsername: linkedUsername,
+        });
+        showToast("Updated Frank's look!");
+        wardrobe.close();
+        syncDockProxyStates();
+        return true;
+      }
       return applyHabboFigure(figure, linkedUsername);
     },
     onClickSfx: () => {
@@ -1077,16 +1312,177 @@ async function bootstrap(): Promise<void> {
   });
 
   const openWardrobe = async () => {
+    editingBotTargetId = null;
+    looksApply.textContent = 'Wear Look';
     if (wardrobe.isOpen()) {
       wardrobe.close();
-      looksBtn.classList.toggle('active', loftScene.getHabboFigure().length > 0);
       syncDockProxyStates();
       return;
     }
-    looksBtn.classList.add('active');
-    syncDockProxyStates();
     await wardrobe.open(loftScene.getHabboFigure(), loftScene.getHabboUsername());
+    syncDockProxyStates();
   };
+
+  const grantRoomRights = async (payload: { accountId?: string; username?: string }, displayName: string) => {
+    if (!loftScene.getIsOwner()) {
+      showToast('Only the room owner can manage room rights.');
+      return;
+    }
+    const roomId = loftScene.getRoomId();
+    try {
+      const res = await apiFetch<{ rightsList: RoomRightEntry[] }>(
+        `/api/rooms/${encodeURIComponent(roomId)}/rights`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+      currentRoomRightsList = res.rightsList;
+      renderRoomRightsPanel();
+      renderRoomSettingsRightsList();
+      showToast(`Gave room rights to ${displayName}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not grant room rights');
+    }
+  };
+
+  const revokeRoomRights = async (accountId: string, displayName: string) => {
+    if (!loftScene.getIsOwner()) {
+      showToast('Only the room owner can manage room rights.');
+      return;
+    }
+    const roomId = loftScene.getRoomId();
+    try {
+      const res = await apiFetch<{ rightsList: RoomRightEntry[] }>(
+        `/api/rooms/${encodeURIComponent(roomId)}/rights/${encodeURIComponent(accountId)}`,
+        { method: 'DELETE' }
+      );
+      currentRoomRightsList = res.rightsList;
+      renderRoomRightsPanel();
+      renderRoomSettingsRightsList();
+      showToast(`Removed room rights from ${displayName}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not remove room rights');
+    }
+  };
+
+  function renderRoomRightsPanel(): void {
+    const query = rightsSearchInput.value.trim().toLowerCase();
+    const rawQuery = rightsSearchInput.value.trim();
+
+    const remoteUsers = loftScene.getRemotePlayers().filter((p) => !p.isOwner);
+    const filteredRoomUsers = query
+      ? remoteUsers.filter((p) => p.nickname.toLowerCase().includes(query))
+      : remoteUsers;
+
+    const filteredHolders = query
+      ? currentRoomRightsList.filter((r) => r.username.toLowerCase().includes(query))
+      : currentRoomRightsList;
+
+    const exactHolderExists =
+      rawQuery.length > 0 &&
+      currentRoomRightsList.some((r) => r.username.toLowerCase() === query);
+    if (rawQuery.length > 0 && !exactHolderExists) {
+      rightsSearchGrantBtn.style.display = '';
+      rightsSearchGrantBtn.textContent = `Give "${rawQuery}"`;
+    } else {
+      rightsSearchGrantBtn.style.display = 'none';
+    }
+
+    rightsRoomUsersList.innerHTML = '';
+    if (filteredRoomUsers.length === 0) {
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'looks-loading';
+      emptyEl.textContent = query
+        ? 'No matching users in this room.'
+        : 'No other users currently in this room.';
+      rightsRoomUsersList.appendChild(emptyEl);
+    } else {
+      for (const user of filteredRoomUsers) {
+        const row = document.createElement('div');
+        row.className = 'rights-row';
+
+        const left = document.createElement('div');
+        left.style.display = 'flex';
+        left.style.alignItems = 'center';
+        left.style.gap = '6px';
+        left.style.minWidth = '0';
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'case-text';
+        nameSpan.style.fontWeight = '700';
+        nameSpan.style.color = '#ffffff';
+        nameSpan.style.overflow = 'hidden';
+        nameSpan.style.textOverflow = 'ellipsis';
+        nameSpan.style.whiteSpace = 'nowrap';
+        nameSpan.textContent = user.nickname;
+
+        const hasRights =
+          Boolean(user.hasRights) ||
+          (Boolean(user.accountId) &&
+            currentRoomRightsList.some((r) => r.accountId === user.accountId));
+
+        const badge = document.createElement('span');
+        badge.className = `rights-badge${!user.accountId ? ' guest' : ''}`;
+        badge.textContent = !user.accountId ? 'Guest' : hasRights ? 'Rights' : 'Visitor';
+
+        left.append(nameSpan, badge);
+        row.appendChild(left);
+
+        if (user.accountId) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = hasRights ? 'mini-btn danger' : 'mini-btn active';
+          btn.textContent = hasRights ? 'Remove Rights' : 'Give Rights';
+          btn.addEventListener('click', () => {
+            audio.unlockAndStart();
+            audio.playClick();
+            if (hasRights) {
+              void revokeRoomRights(user.accountId!, user.nickname);
+            } else {
+              void grantRoomRights({ accountId: user.accountId! }, user.nickname);
+            }
+          });
+          row.appendChild(btn);
+        }
+
+        rightsRoomUsersList.appendChild(row);
+      }
+    }
+
+    rightsHoldersList.innerHTML = '';
+    if (filteredHolders.length === 0) {
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'looks-loading';
+      emptyEl.textContent = query
+        ? 'No matching users with rights.'
+        : 'No users have rights in this room yet.';
+      rightsHoldersList.appendChild(emptyEl);
+    } else {
+      for (const entry of filteredHolders) {
+        const row = document.createElement('div');
+        row.className = 'rights-row';
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'case-text';
+        nameSpan.style.fontWeight = '600';
+        nameSpan.textContent = entry.username;
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'mini-btn danger';
+        removeBtn.textContent = 'Remove';
+        removeBtn.addEventListener('click', () => {
+          audio.unlockAndStart();
+          audio.playClick();
+          void revokeRoomRights(entry.accountId, entry.username);
+        });
+
+        row.append(nameSpan, removeBtn);
+        rightsHoldersList.appendChild(row);
+      }
+    }
+  }
 
   // Friends Console loader
   const refreshFriendsList = async () => {
@@ -1284,12 +1680,10 @@ async function bootstrap(): Promise<void> {
     }
     if (savedFigure) {
       if (savedHabbo) {
-        habboTitleInput.value = savedHabbo;
         habboPanelInput.value = savedHabbo;
       }
       await applyHabboFigure(savedFigure, savedHabbo || '');
     } else if (savedHabbo) {
-      habboTitleInput.value = savedHabbo;
       habboPanelInput.value = savedHabbo;
       await applyHabboUsername(savedHabbo);
     }
@@ -1297,9 +1691,13 @@ async function bootstrap(): Promise<void> {
     if (authRes.user && authRes.token) {
       setAuthToken(authRes.token);
       applySignedInUser(authRes.user);
+      realtime.connect();
+      enterLoft();
+    } else {
+      setAuthToken(null);
+      applySignedInUser(null);
+      window.setTimeout(() => titleAuthUsername.focus(), 50);
     }
-
-    realtime.connect();
   };
 
   void bootAccountAndSettings();
@@ -1362,6 +1760,7 @@ async function bootstrap(): Promise<void> {
     const visibleOnPlay = !isSidebarHidden && !habboSidebar.classList.contains('hidden-hud');
     const dockOffset = visibleOnPlay && !isMobile && left <= 40 ? width : 0;
     uiOverlay.style.setProperty('--sidebar-dock-offset', `${dockOffset}px`);
+    chatDock.classList.toggle('chat-compact', isSidebarHidden);
     loftScene.setSidebarInset(dockOffset);
 
     const handleTop = Math.min(vh - 34, Math.max(34, Math.round(top + height / 2)));
@@ -1376,6 +1775,7 @@ async function bootstrap(): Promise<void> {
     isSidebarHidden = hidden;
     habboSidebar.classList.toggle('sidebar-collapsed', hidden);
     sidebarHideBtn.classList.toggle('collapsed', hidden);
+    chatDock.classList.toggle('chat-compact', hidden);
     sidebarHideBtn.title = hidden ? 'Show Side Menu' : 'Hide Side Menu';
     applySidebarLayout();
   };
@@ -1383,11 +1783,8 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('resize', () => applySidebarLayout());
 
   const enterLoft = () => {
+    if (!currentUser) return;
     if (titleOverlay.classList.contains('hidden')) return;
-    const typedHabbo = habboTitleInput.value.trim();
-    if (typedHabbo && typedHabbo.toLowerCase() !== loftScene.getHabboUsername().toLowerCase()) {
-      void applyHabboUsername(typedHabbo);
-    }
     titleOverlay.classList.add('hidden');
     habboSidebar.classList.remove('hidden-hud', 'sb-title-auth-open');
     sidebarHideBtn.classList.remove('hidden-hud');
@@ -1396,7 +1793,6 @@ async function bootstrap(): Promise<void> {
     loftScene.startPlaying();
     setSidebarHidden(false);
     updateMuteUI();
-    updatePropsUI();
     updateRightsUI();
     updateOnlineBadge();
     syncStylePanelUI();
@@ -1405,21 +1801,83 @@ async function bootstrap(): Promise<void> {
     updateChatModeUI();
   };
 
-  startBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    enterLoft();
-  });
+  const switchTitleAuthTab = (mode: 'login' | 'register') => {
+    titleAuthMode = mode;
+    titleAuthTabLogin.classList.toggle('active', mode === 'login');
+    titleAuthTabLogin.setAttribute('aria-selected', mode === 'login' ? 'true' : 'false');
+    titleAuthTabRegister.classList.toggle('active', mode === 'register');
+    titleAuthTabRegister.setAttribute('aria-selected', mode === 'register' ? 'true' : 'false');
+    titleAuthSubmitBtn.textContent = mode === 'login' ? 'Sign In' : 'Create Account';
+    titleAuthPassword.placeholder = mode === 'login' ? 'Enter your password' : 'Min 4 characters';
+    titleAuthPassword.autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+    titleAuthHabboRow.style.display = mode === 'register' ? 'flex' : 'none';
+    titleAuthStatus.textContent = '';
+    titleAuthStatus.className = 'habbo-status';
+  };
 
-  titleAccountBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
+  titleAuthTabLogin.addEventListener('click', () => {
     audio.unlockAndStart();
     audio.playClick();
-    openAccountModal();
+    switchTitleAuthTab('login');
   });
 
-  titleOverlay.addEventListener('click', (e) => {
-    if (e.target === titleOverlay) {
+  titleAuthTabRegister.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    switchTitleAuthTab('register');
+  });
+
+  titleAuthForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    audio.unlockAndStart();
+    const username = titleAuthUsername.value.trim();
+    const password = titleAuthPassword.value;
+    if (!username || !password) {
+      titleAuthStatus.textContent = 'Please enter your username and password.';
+      titleAuthStatus.className = 'habbo-status err';
+      return;
+    }
+    titleAuthSubmitBtn.disabled = true;
+    titleAuthStatus.textContent = titleAuthMode === 'login' ? 'Signing in...' : 'Creating account...';
+    titleAuthStatus.className = 'habbo-status';
+    try {
+      const endpoint = titleAuthMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+      const habboName = titleAuthMode === 'register' ? titleAuthHabbo.value.trim() : '';
+      const res = await apiFetch<{ user: AccountUser; token: string; starterRoomId?: string }>(
+        endpoint,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            username,
+            password,
+            habboUsername: habboName || loftScene.getHabboUsername(),
+            habboFigure: loftScene.getHabboFigure(),
+            avatarColors: loftScene.getAvatarColors(),
+          }),
+        }
+      );
+      setAuthToken(res.token);
+      applySignedInUser(res.user);
+      if (habboName && !res.user.habboFigure) {
+        void applyHabboUsername(habboName);
+      }
+      titleAuthPassword.value = '';
+      titleAuthStatus.textContent = '';
+      titleAuthStatus.className = 'habbo-status';
+      realtime.connect();
       enterLoft();
+      if (res.starterRoomId) {
+        enterRoom(res.starterRoomId);
+        showToast(`Welcome ${res.user.username}! Entered your personal loft.`);
+      } else {
+        realtime.sendJoinNow();
+        showToast(`Signed in as ${res.user.username}`);
+      }
+    } catch (err) {
+      titleAuthStatus.textContent = err instanceof Error ? err.message : 'Authentication failed';
+      titleAuthStatus.className = 'habbo-status err';
+    } finally {
+      titleAuthSubmitBtn.disabled = false;
     }
   });
 
@@ -1475,24 +1933,6 @@ async function bootstrap(): Promise<void> {
     void openWardrobe();
   });
 
-  habboBtn.addEventListener('click', () => {
-    audio.unlockAndStart();
-    audio.playClick();
-    const shouldOpen = !customizePanel.classList.contains('open');
-    setStylePanelOpen(shouldOpen);
-    if (shouldOpen) {
-      habboPanelInput.focus();
-      habboPanelInput.select();
-    }
-  });
-
-  habboTitleLoad.addEventListener('click', (e) => {
-    e.stopPropagation();
-    audio.unlockAndStart();
-    audio.playClick();
-    void applyHabboUsername(habboTitleInput.value);
-  });
-
   habboPanelLoad.addEventListener('click', () => {
     audio.unlockAndStart();
     audio.playClick();
@@ -1529,17 +1969,196 @@ async function bootstrap(): Promise<void> {
   });
 
   expandBtn.addEventListener('click', () => {
+    if (!loftScene.getIsOwner()) {
+      showToast('Only the room owner can edit the floorplan.');
+      return;
+    }
     audio.unlockAndStart();
     audio.playClick();
     loftScene.setBuildMode(!loftScene.getBuildMode());
     updateBuildUI();
   });
 
-  propsBtn.addEventListener('click', () => {
+  for (const btn of fpToolBtns) {
+    btn.addEventListener('click', () => {
+      const tool = btn.dataset.fpTool as 'tile' | 'wall-left' | 'wall-right' | 'door' | undefined;
+      if (!tool) return;
+      audio.unlockAndStart();
+      audio.playClick();
+      loftScene.setFloorplanTool(tool);
+      updateBuildUI();
+    });
+  }
+  fpActionAddBtn.addEventListener('click', () => {
     audio.unlockAndStart();
     audio.playClick();
-    loftScene.setPropsEnabled(!loftScene.getPropsEnabled());
-    updatePropsUI();
+    loftScene.setFloorplanAction('add');
+    updateBuildUI();
+  });
+  fpActionDeleteBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    loftScene.setFloorplanAction('delete');
+    updateBuildUI();
+  });
+  fpUndoBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    if (loftScene.undoFloorplan()) {
+      updateBuildUI();
+    }
+  });
+  fpCloseBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    loftScene.setBuildMode(false);
+    updateBuildUI();
+  });
+
+  rightsBtn.addEventListener('click', () => {
+    if (!loftScene.getIsOwner()) {
+      showToast('Only the room owner can manage room rights.');
+      return;
+    }
+    audio.unlockAndStart();
+    audio.playClick();
+    const opening = !rightsModal.classList.contains('open');
+    if (opening) {
+      rightsSearchInput.value = '';
+      renderRoomRightsPanel();
+      rightsModal.classList.add('open');
+    } else {
+      rightsModal.classList.remove('open');
+    }
+  });
+
+  rightsClose.addEventListener('click', () => rightsModal.classList.remove('open'));
+  rightsSearchInput.addEventListener('input', () => renderRoomRightsPanel());
+  rightsSearchGrantBtn.addEventListener('click', () => {
+    const username = rightsSearchInput.value.trim();
+    if (!username) return;
+    audio.unlockAndStart();
+    audio.playClick();
+    void grantRoomRights({ username }, username).then(() => {
+      rightsSearchInput.value = '';
+      renderRoomRightsPanel();
+    });
+  });
+
+  function renderRoomSettingsRightsList(): void {
+    roomSettingsRightsList.innerHTML = '';
+    if (currentRoomRightsList.length === 0) {
+      roomSettingsRightsList.innerHTML =
+        '<div class="history-empty">No other users currently have rights in this room.</div>';
+      return;
+    }
+    for (const r of currentRoomRightsList) {
+      const row = document.createElement('div');
+      row.className = 'rights-row';
+
+      const name = document.createElement('span');
+      name.className = 'case-text';
+      name.textContent = r.username;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'customize-close';
+      btn.textContent = 'Revoke';
+      btn.addEventListener('click', () => {
+        audio.unlockAndStart();
+        audio.playClick();
+        void revokeRoomRights(r.accountId, r.username);
+      });
+
+      row.append(name, btn);
+      roomSettingsRightsList.appendChild(row);
+    }
+  }
+
+  function populateRoomSettingsModal(): void {
+    roomSettingsNameInput.value = loftScene.getRoomName() || '';
+    roomSettingsDescInput.value = currentRoomMeta.description;
+    roomSettingsCategorySelect.value = loftScene.getRoomCategory() || 'Chat';
+    roomSettingsAccessSelect.value = currentRoomMeta.accessMode;
+    roomSettingsMaxSelect.value = String(currentRoomMeta.maxUsers);
+    roomSettingsWallInput.value = currentRoomMeta.wallColor;
+    roomSettingsFloorInput.value = currentRoomMeta.floorColor;
+    renderRoomSettingsRightsList();
+  }
+
+  const openRoomSettingsModal = () => {
+    if (!loftScene.getIsOwner()) {
+      showToast('Only the room owner can change room settings.');
+      return;
+    }
+    populateRoomSettingsModal();
+    roomSettingsStatus.textContent = '';
+    roomSettingsStatus.className = 'habbo-status';
+    roomSettingsModal.classList.add('open');
+  };
+
+  roomSettingsBtn.addEventListener('click', () => {
+    if (!loftScene.getIsOwner()) {
+      showToast('Only the room owner can change room settings.');
+      return;
+    }
+    audio.unlockAndStart();
+    audio.playClick();
+    if (roomSettingsModal.classList.contains('open')) {
+      roomSettingsModal.classList.remove('open');
+    } else {
+      openRoomSettingsModal();
+    }
+  });
+
+  roomSettingsClose.addEventListener('click', () => roomSettingsModal.classList.remove('open'));
+
+  roomSettingsRightsGrantBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    const username = roomSettingsRightsInput.value.trim();
+    if (!username) return;
+    roomSettingsRightsInput.value = '';
+    void grantRoomRights({ username }, username);
+  });
+
+  roomSettingsForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    audio.unlockAndStart();
+    audio.playClick();
+    if (!loftScene.getIsOwner()) {
+      showToast('Only the room owner can update room settings.');
+      return;
+    }
+    const name = roomSettingsNameInput.value.trim();
+    const category = roomSettingsCategorySelect.value as RoomCategory;
+    if (!name) {
+      roomSettingsStatus.textContent = 'Please enter a room name.';
+      roomSettingsStatus.className = 'habbo-status err';
+      return;
+    }
+    roomSettingsStatus.textContent = 'Saving...';
+    roomSettingsStatus.className = 'habbo-status';
+    try {
+      await apiFetch(`/api/rooms/${encodeURIComponent(loftScene.getRoomId())}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name,
+          description: roomSettingsDescInput.value.trim(),
+          category,
+          accessMode: roomSettingsAccessSelect.value === 'locked' ? 'locked' : 'open',
+          maxUsers: Number(roomSettingsMaxSelect.value || 25),
+          wallColor: roomSettingsWallInput.value,
+          floorColor: roomSettingsFloorInput.value,
+        }),
+      });
+      roomSettingsStatus.textContent = 'Room settings saved!';
+      roomSettingsStatus.className = 'habbo-status ok';
+      showToast('Room settings updated!');
+    } catch (err) {
+      roomSettingsStatus.textContent =
+        err instanceof Error ? err.message : 'Failed to update room settings';
+      roomSettingsStatus.className = 'habbo-status err';
+    }
   });
 
   // Sidebar Dragging, Resizing, Hide Toggle & Unified Subview Hosting
@@ -1548,8 +2167,10 @@ async function bootstrap(): Promise<void> {
       el: looksModal,
       title: 'Change Looks',
       onClose: () => {
+        editingBotTargetId = null;
+        looksApply.textContent = 'Wear Look';
         wardrobe.close();
-        looksBtn.classList.toggle('active', loftScene.getHabboFigure().length > 0);
+        syncDockProxyStates();
       },
     },
     {
@@ -1571,6 +2192,16 @@ async function bootstrap(): Promise<void> {
       el: friendsModal,
       title: 'Friends',
       onClose: () => friendsModal.classList.remove('open'),
+    },
+    {
+      el: rightsModal,
+      title: 'Room Rights',
+      onClose: () => rightsModal.classList.remove('open'),
+    },
+    {
+      el: roomSettingsModal,
+      title: 'Room Settings',
+      onClose: () => roomSettingsModal.classList.remove('open'),
     },
     {
       el: historyPanel,
@@ -1789,10 +2420,7 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  bottomLogoutBtn.addEventListener('click', async () => {
-    audio.unlockAndStart();
-    audio.playClick();
-
+  const returnToLoginScreen = async (showLogoutToast: boolean) => {
     closeActiveSubview();
     openAvatarMenu(null);
     whisperTarget = null;
@@ -1800,17 +2428,15 @@ async function bootstrap(): Promise<void> {
     updateFurniBarUI(null);
     inspectedPlayer = null;
     updatePlayerCardUI();
+    accountModal.classList.remove('open');
 
     const wasSignedIn = currentUser !== null;
     if (wasSignedIn) {
       await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
       setAuthToken(null);
-      const savedGuestName = await loadSetting('nickname', 'You');
-      loftScene.setNickname(savedGuestName || 'You');
-      nicknameInput.value = loftScene.getNickname();
       applySignedInUser(null);
-      realtime.sendJoinNow();
     }
+    realtime.disconnect();
 
     loftScene.returnToTitle();
     habboSidebar.classList.add('hidden-hud');
@@ -1823,11 +2449,21 @@ async function bootstrap(): Promise<void> {
     updateBuildUI();
     updateEmoteButtonsUI();
     updateChatModeUI();
-    titleOverlay.classList.remove('hidden');
 
-    if (wasSignedIn) {
+    switchTitleAuthTab('login');
+    titleAuthPassword.value = '';
+    titleOverlay.classList.remove('hidden');
+    window.setTimeout(() => titleAuthUsername.focus(), 50);
+
+    if (showLogoutToast && wasSignedIn) {
       showToast('Logged out');
     }
+  };
+
+  bottomLogoutBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    void returnToLoginScreen(true);
   });
 
   // Avatar action tooltip menu & chat mode bar
@@ -1867,6 +2503,78 @@ async function bootstrap(): Promise<void> {
     chatInput.focus();
   });
 
+  avatarMenuRightsBtn.addEventListener('click', () => {
+    if (!avatarMenuTarget || avatarMenuTarget === 'self') return;
+    if (!loftScene.getIsOwner()) {
+      showToast('Only the room owner can manage room rights.');
+      openAvatarMenu(null);
+      return;
+    }
+    if (!avatarMenuTarget.accountId) {
+      showToast('User must be signed in to receive room rights.');
+      openAvatarMenu(null);
+      return;
+    }
+    audio.unlockAndStart();
+    audio.playClick();
+    const targetAccountId = avatarMenuTarget.accountId;
+    const hasRights =
+      Boolean(avatarMenuTarget.hasRights) ||
+      currentRoomRightsList.some((r) => r.accountId === targetAccountId);
+    realtime.send({
+      type: hasRights ? 'room:rights_revoke' : 'room:rights_grant',
+      accountId: targetAccountId,
+    });
+    openAvatarMenu(null);
+  });
+
+  avatarMenuBotFreewalkBtn.addEventListener('click', () => {
+    if (!avatarMenuTarget || avatarMenuTarget === 'self' || !isBotTarget(avatarMenuTarget)) return;
+    if (!isLocalHotelOwner()) return;
+    audio.unlockAndStart();
+    audio.playClick();
+    const next = !avatarMenuTarget.botFreeWalk;
+    realtime.send({
+      type: 'bot:update',
+      botId: avatarMenuTarget.id,
+      freeWalk: next,
+    });
+    avatarMenuTarget = { ...avatarMenuTarget, botFreeWalk: next };
+    syncAvatarMenuRemoteActions(avatarMenuTarget);
+    showToast(`${avatarMenuTarget.nickname} free walk ${next ? 'enabled' : 'disabled'}.`);
+  });
+
+  avatarMenuBotLookBtn.addEventListener('click', () => {
+    if (!avatarMenuTarget || avatarMenuTarget === 'self' || !isBotTarget(avatarMenuTarget)) return;
+    if (!isLocalHotelOwner()) return;
+    audio.unlockAndStart();
+    audio.playClick();
+    const bot = avatarMenuTarget;
+    editingBotTargetId = bot.id;
+    looksApply.textContent = 'Save Bot Look';
+    openAvatarMenu(null);
+    void wardrobe.open(bot.habboFigure || '', bot.habboUsername || '').then(() => {
+      syncDockProxyStates();
+    });
+    showToast(`Editing ${bot.nickname}'s look`);
+  });
+
+  avatarMenuBotMuteBtn.addEventListener('click', () => {
+    if (!avatarMenuTarget || avatarMenuTarget === 'self' || !isBotTarget(avatarMenuTarget)) return;
+    audio.unlockAndStart();
+    audio.playClick();
+    const botId = avatarMenuTarget.id;
+    if (mutedBotIds.has(botId)) {
+      mutedBotIds.delete(botId);
+      showToast(`Unmuted ${avatarMenuTarget.nickname}.`);
+    } else {
+      mutedBotIds.add(botId);
+      showToast(`Muted ${avatarMenuTarget.nickname}.`);
+    }
+    saveMutedBots();
+    syncAvatarMenuRemoteActions(avatarMenuTarget);
+  });
+
   for (const btn of avatarMenuButtons) {
     btn.addEventListener('click', () => {
       const act = (btn.dataset.avatarAction ?? '') as AvatarAction;
@@ -1899,7 +2607,7 @@ async function bootstrap(): Promise<void> {
   furniMoveBtn.addEventListener('click', () => {
     if (!selectedFurni) return;
     audio.unlockAndStart();
-    audio.playClick();
+    audio.playFurniSound();
     loftScene.startFurniPlacement({
       classname: selectedFurni.classname,
       revision: selectedFurni.revision,
@@ -1919,14 +2627,17 @@ async function bootstrap(): Promise<void> {
   furniRotateBtn.addEventListener('click', () => {
     if (!selectedFurni) return;
     audio.unlockAndStart();
-    audio.playClick();
-    const dirs = [0, 2, 4, 6];
-    const nextDir = dirs[(dirs.indexOf(selectedFurni.dir) + 1) % dirs.length];
+    audio.playFurniSound();
+    const cur = loftScene.getPlacedFurniById(selectedFurni.id) ?? selectedFurni;
+    const dirs = loftScene.getSupportedDirectionsForFurni(cur.classname, cur.revision);
+    const idx = dirs.indexOf(selectedFurni.dir);
+    const nextDir = idx >= 0 ? dirs[(idx + 1) % dirs.length] : dirs[0] ?? 0;
+    selectedFurni = { ...cur, dir: nextDir };
     realtime.send({
       type: 'furni:move',
-      id: selectedFurni.id,
-      col: selectedFurni.col,
-      row: selectedFurni.row,
+      id: cur.id,
+      col: cur.col,
+      row: cur.row,
       dir: nextDir,
     });
   });
@@ -1934,7 +2645,7 @@ async function bootstrap(): Promise<void> {
   furniUseBtn.addEventListener('click', () => {
     if (!selectedFurni) return;
     audio.unlockAndStart();
-    audio.playClick();
+    audio.playFurniSound();
     if (selectedFurni.canSit || selectedFurni.canLay) {
       loftScene.walkTo(selectedFurni.col, selectedFurni.row, true);
     } else {
@@ -1945,7 +2656,7 @@ async function bootstrap(): Promise<void> {
   furniPickupBtn.addEventListener('click', () => {
     if (!selectedFurni) return;
     audio.unlockAndStart();
-    audio.playClick();
+    audio.playFurniSound();
     realtime.send({ type: 'furni:pickup', id: selectedFurni.id });
     loftScene.selectFurni(null);
   });
@@ -2102,16 +2813,38 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  accountLogoutBtn.addEventListener('click', async () => {
-    await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
-    setAuthToken(null);
-    const savedGuestName = await loadSetting('nickname', 'You');
-    loftScene.setNickname(savedGuestName || 'You');
-    nicknameInput.value = loftScene.getNickname();
-    applySignedInUser(null);
-    accountModal.classList.remove('open');
-    realtime.sendJoinNow();
-    showToast('Signed out');
+  accountLogoutBtn.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    void returnToLoginScreen(true);
+  });
+
+  // Camera Follow User Setting
+  const syncCameraFollowUI = (enabled: boolean) => {
+    cameraFollowToggle.textContent = enabled ? 'On' : 'Off';
+    cameraFollowToggle.classList.toggle('active', enabled);
+  };
+  let savedCameraFollow = true;
+  try {
+    const rawFollow = window.localStorage.getItem('loft_camera_follow');
+    if (rawFollow === 'false') savedCameraFollow = false;
+  } catch {
+    savedCameraFollow = true;
+  }
+  loftScene.setCameraFollow(savedCameraFollow);
+  syncCameraFollowUI(savedCameraFollow);
+
+  cameraFollowToggle.addEventListener('click', () => {
+    audio.unlockAndStart();
+    audio.playClick();
+    const next = !loftScene.isCameraFollowEnabled();
+    loftScene.setCameraFollow(next);
+    syncCameraFollowUI(next);
+    try {
+      window.localStorage.setItem('loft_camera_follow', String(next));
+    } catch {
+      // Ignore storage error
+    }
   });
 
   // Friends Modal handlers
@@ -2134,7 +2867,9 @@ async function bootstrap(): Promise<void> {
 
   // Protect text inputs from Phaser hotkeys
   const allTextInputs: HTMLElement[] = [
-    habboTitleInput,
+    titleAuthUsername,
+    titleAuthPassword,
+    titleAuthHabbo,
     habboPanelInput,
     looksSearch,
     looksImportInput,
@@ -2143,12 +2878,13 @@ async function bootstrap(): Promise<void> {
     profileMottoInput,
     friendsAddInput,
     playerCardMottoInput,
+    rightsSearchInput,
+    roomSettingsNameInput,
+    roomSettingsDescInput,
+    roomSettingsRightsInput,
     document.getElementById('nav-search') as HTMLInputElement,
     document.getElementById('nav-create-name') as HTMLInputElement,
     document.getElementById('nav-create-desc') as HTMLInputElement,
-    document.getElementById('nav-set-name') as HTMLInputElement,
-    document.getElementById('nav-set-desc') as HTMLInputElement,
-    document.getElementById('nav-rights-input') as HTMLInputElement,
     document.getElementById('furni-search') as HTMLInputElement,
   ];
   for (const inp of allTextInputs) {
@@ -2156,15 +2892,6 @@ async function bootstrap(): Promise<void> {
     inp.addEventListener('blur', () => loftScene.setInputFocused(false));
     inp.addEventListener('keydown', (e) => e.stopPropagation());
   }
-
-  habboTitleInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      audio.unlockAndStart();
-      audio.playClick();
-      void applyHabboUsername(habboTitleInput.value);
-    }
-  });
 
   habboPanelInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -2257,7 +2984,6 @@ async function bootstrap(): Promise<void> {
       if (e.key === 'Escape') {
         e.preventDefault();
         wardrobe.close();
-        looksBtn.classList.toggle('active', loftScene.getHabboFigure().length > 0);
         syncDockProxyStates();
       }
       return;
@@ -2283,6 +3009,14 @@ async function bootstrap(): Promise<void> {
       if (e.key === 'Escape') friendsModal.classList.remove('open');
       return;
     }
+    if (rightsModal.classList.contains('open')) {
+      if (e.key === 'Escape') rightsModal.classList.remove('open');
+      return;
+    }
+    if (roomSettingsModal.classList.contains('open')) {
+      if (e.key === 'Escape') roomSettingsModal.classList.remove('open');
+      return;
+    }
     if (playerCard.classList.contains('open')) {
       if (e.key === 'Escape') {
         inspectedPlayer = null;
@@ -2292,10 +3026,6 @@ async function bootstrap(): Promise<void> {
     }
 
     if (!titleOverlay.classList.contains('hidden')) {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        enterLoft();
-      }
       return;
     }
 
@@ -2327,8 +3057,17 @@ async function bootstrap(): Promise<void> {
         audio.unlockAndStart();
         audio.playClick();
         setStylePanelOpen(!customizePanel.classList.contains('open'));
+      } else if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey) && loftScene.getBuildMode()) {
+        e.preventDefault();
+        if (loftScene.undoFloorplan()) {
+          updateBuildUI();
+        }
       } else if (e.key === 'b' || e.key === 'B') {
         e.preventDefault();
+        if (!loftScene.getIsOwner()) {
+          showToast('Only the room owner can edit the floorplan.');
+          return;
+        }
         audio.unlockAndStart();
         audio.playClick();
         loftScene.setBuildMode(!loftScene.getBuildMode());
@@ -2425,7 +3164,6 @@ async function bootstrap(): Promise<void> {
     },
     setPropsEnabled(enabled: boolean) {
       loftScene.setPropsEnabled(enabled);
-      updatePropsUI();
     },
     setBuildMode(enabled: boolean) {
       loftScene.setBuildMode(enabled);

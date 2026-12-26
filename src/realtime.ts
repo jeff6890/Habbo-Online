@@ -8,6 +8,7 @@ export class LoftRealtimeClient {
   private reconnectTimer: number | null = null;
   private reconnectDelayMs = 1000;
   private disposed = false;
+  private shouldReconnect = true;
   private pendingQueue: ClientRealtimeEvent[] = [];
   private joinStateProvider: (() => ClientRealtimeEvent) | null = null;
   private onMessage: RealtimeMessageHandler;
@@ -44,6 +45,7 @@ export class LoftRealtimeClient {
 
   public connect(): void {
     if (this.disposed) return;
+    this.shouldReconnect = true;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
@@ -91,7 +93,7 @@ export class LoftRealtimeClient {
   }
 
   private scheduleReconnect(): void {
-    if (this.disposed || this.reconnectTimer !== null) return;
+    if (this.disposed || !this.shouldReconnect || this.reconnectTimer !== null) return;
     const delay = this.reconnectDelayMs;
     this.reconnectDelayMs = Math.min(5000, Math.round(this.reconnectDelayMs * 1.6));
     this.reconnectTimer = window.setTimeout(() => {
@@ -116,8 +118,21 @@ export class LoftRealtimeClient {
     }
   }
 
+  public disconnect(): void {
+    this.shouldReconnect = false;
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.pendingQueue = [];
+    this.ws?.close();
+    this.ws = null;
+    this.onConnectionChange?.(false);
+  }
+
   public dispose(): void {
     this.disposed = true;
+    this.shouldReconnect = false;
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

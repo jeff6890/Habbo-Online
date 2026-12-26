@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <meta name="pillowfort:mobile-ready">
-  <title>Quiet Corner Loft</title>
+  <title>Hubbo Hotel</title>
   <style>
     @font-face {
       font-family: 'Silkscreen';
@@ -366,26 +366,33 @@
       height: 30px;
       border-radius: 50%;
       background: #222731;
-      border: 1px solid #353d4c;
+      border: none;
+      outline: none;
       color: #dbe4f0;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       flex-shrink: 0;
-      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+      transition: background 0.12s ease, color 0.12s ease;
     }
 
     .sb-icon-round:hover {
       background: #2e3543;
-      border-color: #5b677d;
       color: #ffffff;
     }
 
     .sb-icon-round.active {
       background: #234766;
-      border-color: #48a7e6;
+      border: none;
+      outline: none;
       color: #ffffff;
+    }
+
+    .sb-icon-round:focus,
+    .sb-icon-round:focus-visible {
+      outline: none;
+      border: none;
     }
 
     .sb-scroll {
@@ -418,7 +425,7 @@
     }
 
     .sb-avatar-wrap {
-      width: 68px;
+      width: 78px;
       min-height: 118px;
       display: flex;
       align-items: flex-end;
@@ -432,7 +439,7 @@
     #sidebar-avatar-img {
       width: auto;
       height: auto;
-      max-width: 68px;
+      max-width: 112px;
       max-height: 180px;
       display: block;
       image-rendering: pixelated;
@@ -490,6 +497,23 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    .sb-room-counts {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+
+    .room-visitors-badge {
+      color: #8fd0ff;
+    }
+
+    .sb-counts-sep {
+      color: #5b6577;
     }
 
     .online-badge {
@@ -700,27 +724,36 @@
       height: 42px;
       border-radius: 50%;
       background: radial-gradient(circle at 35% 30%, #232732 0%, #14161c 100%);
-      border: 1px solid #2b313d;
+      border: none;
+      outline: none;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 6px rgba(0, 0, 0, 0.5);
       color: #7d8797;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease, transform 0.1s ease;
+      transition: color 0.12s ease, background 0.12s ease, transform 0.1s ease;
     }
 
     .sb-dock-circle:hover {
       color: #ffffff;
-      border-color: #4fa5de;
+      border: none;
+      outline: none;
       background: radial-gradient(circle at 35% 30%, #2a3242 0%, #171b24 100%);
       transform: translateY(-1px);
     }
 
     .sb-dock-circle.active {
       color: #ffffff;
-      border-color: #48a7e6;
+      border: none;
+      outline: none;
       background: radial-gradient(circle at 35% 30%, #24486b 0%, #14273c 100%);
+    }
+
+    .sb-dock-circle:focus,
+    .sb-dock-circle:focus-visible {
+      outline: none;
+      border: none;
     }
 
     /* Standard UI buttons used inside modals/panels */
@@ -767,30 +800,102 @@
 
     #build-hint {
       position: fixed;
-      top: 14px;
+      top: 12px;
       left: calc(50% + (var(--sidebar-dock-offset, 276px) / 2));
       transform: translateX(-50%);
-      z-index: 20;
-      pointer-events: none;
-      background: rgba(16, 26, 20, 0.92);
-      border: 1px solid #5fd384;
-      border-radius: 999px;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+      z-index: 25;
+      pointer-events: auto;
+      background: rgba(15, 21, 20, 0.95);
+      border: none;
+      outline: none;
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.52);
       color: #dcfce2;
       font-size: 11px;
       font-weight: 600;
-      line-height: 1.3;
-      padding: 6px 14px;
+      line-height: 1.35;
+      padding: 8px 12px;
       text-align: center;
       display: none;
-      white-space: nowrap;
-      max-width: calc(100vw - var(--sidebar-dock-offset, 276px) - 34px);
-      overflow: hidden;
-      text-overflow: ellipsis;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      max-width: min(680px, calc(100vw - var(--sidebar-dock-offset, 276px) - 24px));
     }
 
     #build-hint.visible {
-      display: inline-block;
+      display: flex;
+    }
+
+    .fp-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .fp-sep {
+      width: 1px;
+      height: 18px;
+      background: rgba(255, 255, 255, 0.14);
+      margin: 0 2px;
+    }
+
+    .fp-btn {
+      appearance: none;
+      border: none;
+      outline: none;
+      background: rgba(255, 255, 255, 0.08);
+      color: #dbe4ef;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .fp-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+    }
+
+    .fp-btn:disabled {
+      opacity: 0.38;
+      cursor: default;
+    }
+
+    .fp-btn.active {
+      background: #2563eb;
+      color: #ffffff;
+    }
+
+    .fp-btn.active-add {
+      background: #16a34a;
+      color: #ffffff;
+    }
+
+    .fp-btn.active-delete {
+      background: #dc2626;
+      color: #ffffff;
+    }
+
+    .fp-btn.fp-door.active {
+      background: #0284c7;
+      color: #ffffff;
+    }
+
+    .fp-help {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: #b7d3c2;
+      line-height: 1.35;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
     /* Sidebar Subview Host (Houses all popup windows inside the side menu) */
@@ -1320,9 +1425,9 @@
       pointer-events: auto;
       user-select: none;
       -webkit-user-select: none;
-      font-family: Verdana, Tahoma, 'Segoe UI', sans-serif;
-      -webkit-font-smoothing: none;
-      font-smooth: never;
+      font-family: 'Segoe UI', 'Ubuntu', system-ui, -apple-system, sans-serif;
+      font-kerning: normal;
+      letter-spacing: normal;
     }
 
     #avatar-action-menu.open {
@@ -1485,7 +1590,7 @@
       white-space: nowrap;
     }
 
-    /* Chatbar Pill: blue Habbo bar matching reference */
+    /* Chatbar Pill: borderless blue Habbo bar */
     #chat-form {
       pointer-events: auto;
       display: flex;
@@ -1493,10 +1598,20 @@
       width: min(580px, 100%);
       height: 38px;
       background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
-      border: 1.5px solid #48a7e6;
+      border: none;
+      outline: none;
       border-radius: 19px;
-      box-shadow: 0 2px 12px rgba(72, 167, 230, 0.22), 0 4px 14px rgba(0, 0, 0, 0.48);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
       overflow: hidden;
+      transition: width 0.16s ease;
+    }
+
+    #chat-dock.chat-compact #chat-form {
+      width: min(420px, 100%);
+    }
+
+    #chat-dock.chat-compact #bottom-bars-row {
+      max-width: min(480px, 100%);
     }
 
     .chat-cap-left {
@@ -1506,7 +1621,7 @@
       height: 100%;
       padding: 0 6px;
       background: linear-gradient(180deg, #1a3551 0%, #13283f 100%);
-      border-right: 1px solid rgba(72, 167, 230, 0.55);
+      border-right: 1px solid rgba(255, 255, 255, 0.14);
       flex-shrink: 0;
     }
 
@@ -1514,13 +1629,14 @@
       width: 26px;
       height: 26px;
       border-radius: 50%;
-      border: 1px solid rgba(72, 167, 230, 0.55);
+      border: none;
+      outline: none;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       padding: 0;
-      transition: transform 0.1s ease, filter 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+      transition: transform 0.1s ease, filter 0.12s ease, background 0.12s ease;
     }
 
     .chat-circle-btn:hover {
@@ -1530,6 +1646,12 @@
 
     .chat-circle-btn:active {
       transform: scale(0.96);
+    }
+
+    .chat-circle-btn:focus,
+    .chat-circle-btn:focus-visible {
+      outline: none;
+      border: none;
     }
 
     .sb-edge-handle {
@@ -1571,14 +1693,16 @@
 
     #chat-mode-btn {
       background: #48a7e6;
-      border-color: #82caf7;
+      border: none;
+      outline: none;
       color: #ffffff;
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
     }
 
     #chat-mode-btn.active {
       background: #e88b23;
-      border-color: #f6b25e;
+      border: none;
+      outline: none;
       color: #ffffff;
     }
 
@@ -1639,24 +1763,30 @@
       height: 38px;
       border-radius: 50%;
       background: radial-gradient(circle at 35% 30%, #24486b 0%, #14273c 100%);
-      border: 1.5px solid #48a7e6;
+      border: none;
+      outline: none;
       color: #ffffff;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      box-shadow: 0 2px 10px rgba(72, 167, 230, 0.22), 0 3px 10px rgba(0, 0, 0, 0.5);
-      transition: transform 0.1s ease, background 0.12s ease, border-color 0.12s ease;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.48);
+      transition: transform 0.1s ease, background 0.12s ease;
     }
 
     .habbo-fab:hover {
       background: radial-gradient(circle at 35% 30%, #2b5782 0%, #19314c 100%);
-      border-color: #79c8f7;
       transform: translateY(-1px);
     }
 
     .habbo-fab:active {
       transform: translateY(1px);
+    }
+
+    .habbo-fab:focus,
+    .habbo-fab:focus-visible {
+      outline: none;
+      border: none;
     }
 
     /* Nickname Subview inside Sidebar */
@@ -1710,7 +1840,7 @@
       -webkit-user-select: text;
     }
 
-    /* Title screen overlay over live loft */
+    /* Required login screen overlay over live loft */
     #title-overlay {
       position: fixed;
       inset: 0;
@@ -1718,14 +1848,11 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: flex-end;
-      padding: 20px 16px 24px;
-      background: linear-gradient(
-        to bottom,
-        rgba(0, 0, 0, 0.35) 0%,
-        rgba(0, 0, 0, 0.04) 50%,
-        rgba(0, 0, 0, 0.62) 100%
-      );
+      justify-content: center;
+      padding: 20px 16px;
+      background: rgba(5, 7, 11, 0.72);
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
       pointer-events: auto;
       transition: opacity 0.2s ease;
     }
@@ -1735,53 +1862,140 @@
     }
 
     .title-card {
-      background: rgba(19, 22, 28, 0.96);
-      border: 1px solid #323a49;
+      background: #13161b;
+      border: 1px solid #2b3342;
       border-radius: 12px;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.78);
       color: #f1f5f9;
-      padding: 18px 22px;
-      text-align: center;
-      max-width: 400px;
+      padding: 24px 24px 22px;
+      text-align: left;
+      max-width: 380px;
       width: 100%;
       display: flex;
       flex-direction: column;
-      align-items: center;
-      gap: 10px;
+      gap: 14px;
+    }
+
+    .title-card-header {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
     }
 
     .title-heading {
       font-size: clamp(20px, 3vw, 24px);
       font-weight: 700;
       color: #ffffff;
+      letter-spacing: -0.01em;
     }
 
     .title-sub {
       font-size: 12px;
-      line-height: 1.5;
-      color: #a3adbd;
+      line-height: 1.45;
+      color: #9aa5b8;
     }
 
-    #start-btn {
-      cursor: pointer;
-      background: #47b349;
-      border: 1px solid #8ae08c;
+    .title-auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #0d1015;
+      padding: 4px;
       border-radius: 8px;
-      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+      border: 1px solid #232a36;
+    }
+
+    .title-auth-tab {
+      background: transparent;
+      border: none;
+      border-radius: 6px;
+      color: #9aa5b8;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 10px;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .title-auth-tab:hover {
+      color: #e2e8f0;
+    }
+
+    .title-auth-tab.active {
+      background: #234766;
+      color: #ffffff;
+    }
+
+    .title-auth-form {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .title-auth-form .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .title-auth-form .form-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #c5cedb;
+    }
+
+    .title-auth-input {
+      width: 100%;
+      background: #0d1015;
+      border: 1px solid #2e3748;
+      border-radius: 7px;
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 13px;
+      padding: 10px 12px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+
+    .title-auth-input:focus {
+      border-color: #3882c4;
+      background: #10141b;
+    }
+
+    .title-auth-input::placeholder {
+      color: #6b7689;
+    }
+
+    .title-auth-submit {
+      width: 100%;
+      cursor: pointer;
+      background: #2d6fa8;
+      border: none;
+      border-radius: 8px;
       color: #ffffff;
       font-family: inherit;
       font-weight: 700;
       font-size: 13px;
-      padding: 10px 22px;
+      padding: 11px 16px;
+      margin-top: 2px;
       transition: background 0.12s ease, transform 0.08s ease;
     }
 
-    #start-btn:hover {
-      background: #54c456;
+    .title-auth-submit:hover {
+      background: #3680bf;
     }
 
-    #start-btn:active {
+    .title-auth-submit:active {
       transform: translateY(1px);
+    }
+
+    .title-auth-submit:disabled {
+      opacity: 0.65;
+      cursor: default;
     }
 
     /* Habbo Change Looks Wardrobe Subview inside Sidebar */
@@ -2050,8 +2264,8 @@
       border-radius: 8px;
       padding: 8px;
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
-      grid-auto-rows: 68px;
+      grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
+      grid-auto-rows: 80px;
       gap: 6px;
       align-content: start;
       scrollbar-width: thin;
@@ -2072,7 +2286,7 @@
       background: #1b1f27;
       border: 1px solid #2d3442;
       border-radius: 7px;
-      padding: 2px;
+      padding: 3px 2px 16px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -2093,11 +2307,12 @@
     .looks-item-none {
       font-size: 10px;
       color: #cfd2da;
+      padding: 4px;
     }
 
     .looks-item-thumb {
       width: 56px;
-      height: 52px;
+      height: 54px;
       position: relative;
       overflow: hidden;
       display: flex;
@@ -2106,27 +2321,16 @@
     }
 
     .looks-item-thumb img {
-      position: absolute;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 64px;
-      height: auto;
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
-      pointer-events: none;
-    }
-
-    .looks-item-thumb.crop-head img { bottom: -52px; top: auto; }
-    .looks-item-thumb.crop-torso img { bottom: -23px; top: auto; }
-    .looks-item-thumb.crop-legs img { bottom: -4px; top: auto; }
-    .looks-item-thumb.crop-shoes img { bottom: 8px; top: auto; }
-
-    .looks-item-thumb.crop-body img {
       position: static;
       transform: none;
       width: auto;
-      height: 50px;
+      height: auto;
+      max-width: 52px;
+      max-height: 50px;
       object-fit: contain;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      pointer-events: none;
     }
 
     .looks-hc-badge {
@@ -2145,13 +2349,35 @@
     .looks-item-id {
       position: absolute;
       bottom: 2px;
+      left: 3px;
       right: 3px;
-      font-size: 8px;
-      color: #9ba0ad;
-      background: rgba(15, 16, 20, 0.72);
+      font-size: 8.5px;
+      color: #cfd6e3;
+      background: rgba(15, 16, 20, 0.78);
       border-radius: 3px;
-      padding: 0 3px;
+      padding: 1px 3px;
       line-height: 1.2;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .looks-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 10px;
+      color: #9ba5b5;
+      flex-shrink: 0;
+    }
+
+    #looks-page-info {
+      font-size: 10px;
+      color: #dbe4f0;
+      font-weight: 600;
+      white-space: nowrap;
     }
 
     .looks-colors-wrap {
@@ -2313,17 +2539,21 @@
       transform: translateX(-50%);
       z-index: 60;
       background: rgba(17, 20, 26, 0.96);
-      border: 1px solid #48a7e6;
-      border-radius: 999px;
+      border: none;
+      outline: none;
+      border-radius: 14px;
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
       color: #ffffff;
       font-size: 11.5px;
       font-weight: 600;
-      padding: 7px 16px;
+      line-height: 1.4;
+      padding: 8px 16px;
       display: none;
       pointer-events: none;
       text-align: center;
-      max-width: min(440px, calc(100vw - var(--sidebar-dock-offset, 276px) - 34px));
+      white-space: normal;
+      overflow-wrap: anywhere;
+      max-width: min(560px, calc(100vw - var(--sidebar-dock-offset, 276px) - 32px));
     }
 
     #loft-toast.visible {
@@ -2476,10 +2706,32 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 6px;
       font-size: 11px;
       padding: 4px 6px;
       background: #1b1f27;
       border-radius: 5px;
+    }
+
+    .rights-section-block {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .rights-badge {
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: #1d4a2d;
+      color: #9df0b8;
+      flex-shrink: 0;
+    }
+
+    .rights-badge.guest {
+      background: #232833;
+      color: #8c96a6;
     }
 
     /* Furni Grid */
@@ -2566,10 +2818,35 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 6px;
       font-size: 10px;
       color: #9ba5b5;
       padding-top: 4px;
       flex-shrink: 0;
+    }
+
+    .furni-pager {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .furni-pager-btn {
+      padding: 3px 7px;
+      font-size: 10px;
+      min-width: 0;
+    }
+
+    .furni-pager-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    #furni-page-info {
+      font-size: 10px;
+      color: #dbe4f0;
+      font-weight: 600;
+      white-space: nowrap;
     }
 
     /* Friends list */
@@ -2658,8 +2935,12 @@
             </div>
             <div class="sb-meta-divider"></div>
             <div class="sb-room-meta">
-              <span id="room-title-text" class="case-text">Quiet Corner Loft</span>
-              <span class="online-badge" id="online-badge">1 online</span>
+              <span id="room-title-text" class="case-text">Hubbo Hotel</span>
+              <div class="sb-room-counts">
+                <span class="room-visitors-badge" id="room-visitors-badge">1 in room</span>
+                <span class="sb-counts-sep" aria-hidden="true">·</span>
+                <span class="online-badge" id="online-badge">1 online</span>
+              </div>
             </div>
             <button type="button" class="sb-row-link" id="account-btn" title="Sign in or manage your account">
               <div>
@@ -2688,38 +2969,22 @@
           </button>
         </div>
 
-        <div class="sb-section">
+        <div class="sb-section" id="rooms-controls-section" style="display:none;">
           <div class="sb-section-head">
-            <span>Rooms &amp; Controls</span>
+            <span>Room controls</span>
           </div>
           <div class="sb-tools-grid">
-            <button type="button" class="sb-tile-btn" id="rooms-btn" title="Room Navigator &amp; Settings (N)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16"/><path d="M2 21h20"/><path d="M9 21v-4h6v4"/><path d="M8 7h2"/><path d="M14 7h2"/><path d="M8 11h2"/><path d="M14 11h2"/><path d="M8 15h2"/><path d="M14 15h2"/></svg>
-              <span class="sb-tile-label">Rooms</span>
-            </button>
-            <button type="button" class="sb-tile-btn" id="furni-btn" title="Habbo Furni Catalog &amp; Bag (F)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
-              <span class="sb-tile-label">Furni</span>
-            </button>
-            <button type="button" class="sb-tile-btn" id="looks-btn" title="Change Habbo clothes &amp; looks (L)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>
-              <span class="sb-tile-label">Looks</span>
-            </button>
-            <button type="button" class="sb-tile-btn" id="habbo-btn" title="Load Habbo avatar by username">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              <span class="sb-tile-label">Habbo</span>
-            </button>
-            <button type="button" class="sb-tile-btn" id="history-btn" title="Toggle chat history (H)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-              <span class="sb-tile-label">History</span>
-            </button>
-            <button type="button" class="sb-tile-btn" id="expand-btn" title="Toggle Expand Room mode (B)">
+            <button type="button" class="sb-tile-btn" id="expand-btn" title="Toggle Floorplan editor (B)">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="M3 9h18"/></svg>
-              <span class="sb-tile-label">Expand: Off</span>
+              <span class="sb-tile-label">Floorplan: Off</span>
             </button>
-            <button type="button" class="sb-tile-btn" id="props-btn" title="Toggle loft obstacles for A* pathfinding">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-              <span class="sb-tile-label">Props: Off</span>
+            <button type="button" class="sb-tile-btn" id="rights-btn" title="Manage Room Rights">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              <span class="sb-tile-label">Room Rights</span>
+            </button>
+            <button type="button" class="sb-tile-btn" id="room-settings-btn" style="grid-column: 1 / -1;" title="Edit Room Name &amp; Category">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span class="sb-tile-label">Room Settings</span>
             </button>
           </div>
         </div>
@@ -2849,9 +3114,17 @@
                       <option value="FREE">Free</option>
                       <option value="HC">HC Only</option>
                     </select>
-                    <input id="looks-search" class="looks-search" type="text" maxlength="24" placeholder="Search item ID...">
+                    <input id="looks-search" class="looks-search" type="text" maxlength="40" placeholder="Search by name or ID...">
                   </div>
                   <div class="looks-grid" id="looks-grid"></div>
+                  <div class="looks-footer">
+                    <span id="looks-footer-info">Ready</span>
+                    <div class="furni-pager" id="looks-pager" style="display:none;">
+                      <button type="button" class="pixel-btn furni-pager-btn" id="looks-prev-btn">Prev</button>
+                      <span id="looks-page-info">1 / 1</span>
+                      <button type="button" class="pixel-btn furni-pager-btn" id="looks-next-btn">Next</button>
+                    </div>
+                  </div>
                   <div class="looks-colors-wrap">
                     <div class="looks-color-head" id="looks-color-head">
                       <span>Item Color</span>
@@ -2867,10 +3140,10 @@
             </div>
           </div>
 
-          <div id="account-modal" class="retro-modal" role="dialog" aria-modal="true" aria-label="Account">
+          <div id="account-modal" class="retro-modal" role="dialog" aria-modal="true" aria-label="Account & Settings">
             <div class="retro-dialog narrow">
               <div class="looks-header">
-                <span class="looks-title">Account</span>
+                <span class="looks-title">Account &amp; Settings</span>
                 <button type="button" class="customize-close" id="account-close">X</button>
               </div>
               <div class="retro-dialog-body">
@@ -2912,6 +3185,16 @@
                     <button type="button" class="pixel-btn" id="account-logout-btn">Sign Out</button>
                   </div>
                 </div>
+                <div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid #3c3f48;padding-top:10px;margin-top:4px;">
+                  <div style="font-size:11px;font-weight:700;color:#dbe4f0;">User Settings</div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                    <div>
+                      <div style="font-size:11px;font-weight:600;color:#eef2f7;">Camera Follow</div>
+                      <div style="font-size:10px;color:#9ba5b5;">Follow your avatar when walking</div>
+                    </div>
+                    <button type="button" class="pixel-btn active" id="camera-follow-toggle" style="min-width:54px;">On</button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -2921,7 +3204,7 @@
               <div class="looks-header">
                 <div>
                   <span class="looks-title">Room Navigator</span>
-                  <span class="looks-subtitle">Visit Rooms, Create Yours &amp; Manage Rights</span>
+                  <span class="looks-subtitle">Visit Rooms &amp; Create Yours</span>
                 </div>
                 <button type="button" class="customize-close" id="nav-close">X</button>
               </div>
@@ -2931,7 +3214,6 @@
                   <button type="button" class="looks-tab" id="nav-tab-all">All Rooms</button>
                   <button type="button" class="looks-tab" id="nav-tab-mine">My Rooms</button>
                   <button type="button" class="looks-tab" id="nav-tab-create">+ Create Room</button>
-                  <button type="button" class="looks-tab" id="nav-tab-settings" style="display:none;">Room Settings &amp; Rights</button>
                 </div>
 
                 <div id="nav-list-pane" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;">
@@ -2973,59 +3255,6 @@
                     <button type="submit" class="pixel-btn looks-apply-btn">Create &amp; Enter Room</button>
                   </form>
                 </div>
-
-                <div id="nav-settings-pane" style="display:none;flex-direction:column;gap:10px;">
-                  <form id="nav-settings-form" style="display:flex;flex-direction:column;gap:8px;">
-                    <div class="form-row-2">
-                      <div class="form-field">
-                        <label class="form-label" for="nav-set-name">Room Name</label>
-                        <input id="nav-set-name" class="habbo-input" type="text" maxlength="36" required>
-                      </div>
-                      <div class="form-field">
-                        <label class="form-label" for="nav-set-access">Access</label>
-                        <select id="nav-set-access" class="looks-select">
-                          <option value="open">Open</option>
-                          <option value="locked">Locked</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div class="form-field">
-                      <label class="form-label" for="nav-set-desc">Description</label>
-                      <input id="nav-set-desc" class="habbo-input" type="text" maxlength="120">
-                    </div>
-                    <div class="form-row-2">
-                      <div class="form-field">
-                        <label class="form-label" for="nav-set-max">Max Visitors</label>
-                        <select id="nav-set-max" class="looks-select">
-                          <option value="10">10</option>
-                          <option value="25">25</option>
-                          <option value="50">50</option>
-                        </select>
-                      </div>
-                      <div class="form-row-2">
-                        <div class="form-field">
-                          <label class="form-label" for="nav-set-wall">Wall Color</label>
-                          <input id="nav-set-wall" type="color" value="#b2b4bc" style="width:100%;height:28px;background:#17181c;border:1px solid #71737b;">
-                        </div>
-                        <div class="form-field">
-                          <label class="form-label" for="nav-set-floor">Floor Color</label>
-                          <input id="nav-set-floor" type="color" value="#99986c" style="width:100%;height:28px;background:#17181c;border:1px solid #71737b;">
-                        </div>
-                      </div>
-                    </div>
-                    <div class="habbo-status" id="nav-settings-status"></div>
-                    <button type="submit" class="pixel-btn looks-apply-btn">Save Room Settings</button>
-                  </form>
-
-                  <div style="border-top:1px solid #3c3f48;padding-top:8px;display:flex;flex-direction:column;gap:6px;">
-                    <span class="looks-section-label">Room Rights (Can Place, Move Furni &amp; Expand Floorplan)</span>
-                    <div class="habbo-row">
-                      <input id="nav-rights-input" class="habbo-input" type="text" maxlength="20" placeholder="Grant rights by username...">
-                      <button type="button" class="pixel-btn" id="nav-rights-grant">Give Rights</button>
-                    </div>
-                    <div class="rights-list" id="nav-rights-list"></div>
-                  </div>
-                </div>
               </div>
             </div>
           </div>
@@ -3065,7 +3294,11 @@
                 <div class="furni-grid" id="furni-grid"></div>
                 <div class="furni-footer">
                   <span id="furni-footer-info">Ready</span>
-                  <button type="button" class="pixel-btn" id="furni-load-more" style="display:none;">Load More</button>
+                  <div class="furni-pager" id="furni-pager" style="display:none;">
+                    <button type="button" class="pixel-btn furni-pager-btn" id="furni-prev-btn">Prev</button>
+                    <span id="furni-page-info">1 / 1</span>
+                    <button type="button" class="pixel-btn furni-pager-btn" id="furni-next-btn">Next</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -3086,6 +3319,104 @@
               </div>
             </div>
           </div>
+
+          <div id="rights-modal" class="retro-modal" role="dialog" aria-modal="true" aria-label="Room Rights">
+            <div class="retro-dialog narrow">
+              <div class="looks-header">
+                <span class="looks-title">Room Rights</span>
+                <button type="button" class="customize-close" id="rights-close">X</button>
+              </div>
+              <div class="retro-dialog-body">
+                <div class="habbo-row">
+                  <input id="rights-search-input" class="habbo-input" type="text" maxlength="20" placeholder="Search users in room or with rights...">
+                  <button type="button" class="pixel-btn" id="rights-search-grant-btn" style="display:none;">Give</button>
+                </div>
+                <div class="rights-section-block">
+                  <span class="looks-section-label">Users in Room</span>
+                  <div class="rights-list" id="rights-room-users-list"></div>
+                </div>
+                <div class="rights-section-block">
+                  <span class="looks-section-label">Users with Rights</span>
+                  <div class="rights-list" id="rights-holders-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="room-settings-modal" class="retro-modal" role="dialog" aria-modal="true" aria-label="Room Settings">
+            <div class="retro-dialog">
+              <div class="looks-header">
+                <div>
+                  <span class="looks-title">Room Settings</span>
+                  <span class="looks-subtitle">Customize Room &amp; Manage Rights</span>
+                </div>
+                <button type="button" class="customize-close" id="room-settings-close">X</button>
+              </div>
+              <div class="retro-dialog-body" style="gap:10px;">
+                <form id="room-settings-form" style="display:flex;flex-direction:column;gap:8px;">
+                  <div class="form-row-2">
+                    <div class="form-field">
+                      <label class="form-label" for="room-settings-name-input">Room Name</label>
+                      <input id="room-settings-name-input" class="habbo-input" type="text" maxlength="36" placeholder="Room name..." required>
+                    </div>
+                    <div class="form-field">
+                      <label class="form-label" for="room-settings-access-select">Access</label>
+                      <select id="room-settings-access-select" class="looks-select">
+                        <option value="open">Open</option>
+                        <option value="locked">Locked</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="form-row-2">
+                    <div class="form-field">
+                      <label class="form-label" for="room-settings-category-select">Category</label>
+                      <select id="room-settings-category-select" class="looks-select">
+                        <option value="Chat">Chat</option>
+                        <option value="Games">Games</option>
+                        <option value="Build">Build</option>
+                        <option value="Event">Event</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label class="form-label" for="room-settings-desc-input">Description</label>
+                      <input id="room-settings-desc-input" class="habbo-input" type="text" maxlength="120" placeholder="Room description...">
+                    </div>
+                  </div>
+                  <div class="form-row-2">
+                    <div class="form-field">
+                      <label class="form-label" for="room-settings-max-select">Max Visitors</label>
+                      <select id="room-settings-max-select" class="looks-select">
+                        <option value="10">10</option>
+                        <option value="25">25</option>
+                        <option value="50">50</option>
+                      </select>
+                    </div>
+                    <div class="form-row-2">
+                      <div class="form-field">
+                        <label class="form-label" for="room-settings-wall-input">Wall Color</label>
+                        <input id="room-settings-wall-input" type="color" value="#b2b4bc" style="width:100%;height:28px;background:#17181c;border:1px solid #71737b;">
+                      </div>
+                      <div class="form-field">
+                        <label class="form-label" for="room-settings-floor-input">Floor Color</label>
+                        <input id="room-settings-floor-input" type="color" value="#99986c" style="width:100%;height:28px;background:#17181c;border:1px solid #71737b;">
+                      </div>
+                    </div>
+                  </div>
+                  <div class="habbo-status" id="room-settings-status"></div>
+                  <button type="submit" class="pixel-btn looks-apply-btn" id="room-settings-save-btn">Save Room Settings</button>
+                </form>
+
+                <div style="border-top:1px solid #3c3f48;padding-top:8px;display:flex;flex-direction:column;gap:6px;">
+                  <span class="looks-section-label">Room Rights (Can Add, Remove, Move &amp; Rotate Furni)</span>
+                  <div class="habbo-row">
+                    <input id="room-settings-rights-input" class="habbo-input" type="text" maxlength="20" placeholder="Grant rights by username...">
+                    <button type="button" class="pixel-btn" id="room-settings-rights-grant">Give Rights</button>
+                  </div>
+                  <div class="rights-list" id="room-settings-rights-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -3094,18 +3425,18 @@
           <button type="button" class="sb-dock-circle" data-proxy-click="friends-btn" title="Friends">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </button>
-          <button type="button" class="sb-dock-circle" data-proxy-click="looks-btn" title="Wardrobe / Looks (L)">
+          <button type="button" class="sb-dock-circle" id="looks-btn" title="Wardrobe / Looks (L)">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>
           </button>
-          <button type="button" class="sb-dock-circle" data-proxy-click="history-btn" title="Chat History (H)">
+          <button type="button" class="sb-dock-circle" id="history-btn" title="Chat History (H)">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           </button>
         </div>
         <div class="sb-dock-row">
-          <button type="button" class="sb-dock-circle" data-proxy-click="furni-btn" title="Furni Catalog &amp; Inventory (F)">
+          <button type="button" class="sb-dock-circle" id="furni-btn" title="Furni Catalog &amp; Inventory (F)">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
           </button>
-          <button type="button" class="sb-dock-circle" data-proxy-click="rooms-btn" title="Room Navigator (N)">
+          <button type="button" class="sb-dock-circle" id="rooms-btn" title="Room Navigator (N)">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16"/><path d="M2 21h20"/><path d="M9 21v-4h6v4"/><path d="M8 7h2"/><path d="M14 7h2"/><path d="M8 11h2"/><path d="M14 11h2"/><path d="M8 15h2"/><path d="M14 15h2"/></svg>
           </button>
           <button type="button" class="sb-dock-circle" data-proxy-click="account-btn" title="Account">
@@ -3124,7 +3455,21 @@
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
     </button>
 
-    <div id="build-hint">Expand Mode: Click/drag adjacent space to add • Right-click or Shift+click tile to remove</div>
+    <div id="build-hint" role="toolbar" aria-label="Floorplan Editor">
+      <div class="fp-row">
+        <button type="button" class="fp-btn active" data-fp-tool="tile">Tiles</button>
+        <button type="button" class="fp-btn" data-fp-tool="wall-left">Wall L</button>
+        <button type="button" class="fp-btn" data-fp-tool="wall-right">Wall R</button>
+        <button type="button" class="fp-btn fp-door" data-fp-tool="door">Door</button>
+        <span class="fp-sep" id="fp-action-sep"></span>
+        <button type="button" class="fp-btn active-add" id="fp-action-add" data-fp-action="add">Add</button>
+        <button type="button" class="fp-btn" id="fp-action-delete" data-fp-action="delete">Delete</button>
+        <span class="fp-sep"></span>
+        <button type="button" class="fp-btn" id="fp-undo-btn" disabled title="Undo (Ctrl+Z)">Undo</button>
+        <button type="button" class="fp-btn" id="fp-close-btn" title="Exit Floorplan Mode (Esc)">Done</button>
+      </div>
+      <div class="fp-help" id="fp-help-text">Floorplan Mode: Click/drag empty space to add • Shift+drag to draw a rectangle • Click/drag placed tiles to delete</div>
+    </div>
 
     <div id="avatar-action-menu" role="menu" aria-label="Avatar Actions">
       <div class="avatar-menu-head" id="avatar-menu-name">You</div>
@@ -3140,6 +3485,12 @@
         </div>
         <div id="avatar-menu-remote-actions" style="display:none;">
           <button type="button" class="avatar-menu-item" id="avatar-menu-whisper" role="menuitem" title="Send private whisper">Whisper</button>
+          <button type="button" class="avatar-menu-item" id="avatar-menu-rights" role="menuitem" style="display:none;" title="Give or remove room rights">Give Rights</button>
+        </div>
+        <div id="avatar-menu-bot-actions" style="display:none;">
+          <button type="button" class="avatar-menu-item" id="avatar-menu-bot-freewalk" role="menuitem" style="display:none;" title="Toggle bot free walk">Free walk: Off</button>
+          <button type="button" class="avatar-menu-item" id="avatar-menu-bot-look" role="menuitem" style="display:none;" title="Change bot look">Change look</button>
+          <button type="button" class="avatar-menu-item" id="avatar-menu-bot-mute" role="menuitem" title="Mute or unmute bot">Mute</button>
         </div>
       </div>
       <button type="button" class="avatar-menu-foot" id="avatar-menu-close" aria-label="Close avatar actions">
@@ -3189,20 +3540,31 @@
   <div id="loft-toast" role="status"></div>
 
   <div id="title-overlay">
-    <div class="title-card">
-      <div class="title-heading">Quiet Corner Loft</div>
-      <div class="title-sub">Create an account, furnish your own rooms with the latest Habbo furni, grant room rights, and hang out live.</div>
-      <div class="habbo-title-box">
-        <div class="habbo-row">
-          <input id="habbo-title-input" class="habbo-input-light" type="text" maxlength="32" placeholder="Habbo username (optional)" aria-label="Habbo username">
-          <button type="button" class="pixel-btn" id="habbo-title-load">Load</button>
+    <div class="title-card" role="dialog" aria-modal="true" aria-label="Sign in to Hubbo Hotel">
+      <div class="title-card-header">
+        <div class="title-heading">Hubbo Hotel</div>
+        <div class="title-sub">Sign in or create an account to enter the loft.</div>
+      </div>
+      <div class="title-auth-tabs" role="tablist">
+        <button type="button" class="title-auth-tab active" id="title-auth-tab-login" role="tab" aria-selected="true">Sign In</button>
+        <button type="button" class="title-auth-tab" id="title-auth-tab-register" role="tab" aria-selected="false">Create Account</button>
+      </div>
+      <form class="title-auth-form" id="title-auth-form" autocomplete="on">
+        <div class="form-field">
+          <label class="form-label" for="title-auth-username">Username</label>
+          <input id="title-auth-username" class="title-auth-input" type="text" maxlength="20" placeholder="Enter your username" autocomplete="username" required>
         </div>
-        <div class="habbo-title-status" id="habbo-title-status"></div>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
-        <button type="button" id="start-btn">Enter Loft</button>
-        <button type="button" class="pixel-btn" id="title-account-btn" style="padding:10px 14px;font-size:12px;">Sign In / Register</button>
-      </div>
+        <div class="form-field">
+          <label class="form-label" for="title-auth-password">Password</label>
+          <input id="title-auth-password" class="title-auth-input" type="password" maxlength="72" placeholder="Enter your password" autocomplete="current-password" required>
+        </div>
+        <div class="form-field" id="title-auth-habbo-row" style="display:none;">
+          <label class="form-label" for="title-auth-habbo">Habbo username (optional)</label>
+          <input id="title-auth-habbo" class="title-auth-input" type="text" maxlength="32" placeholder="Import your Habbo look" autocomplete="off">
+        </div>
+        <div class="habbo-status" id="title-auth-status" role="alert"></div>
+        <button type="submit" class="title-auth-submit" id="title-auth-submit-btn">Sign In</button>
+      </form>
     </div>
   </div>
 

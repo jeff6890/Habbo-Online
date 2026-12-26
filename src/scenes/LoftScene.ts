@@ -22,6 +22,7 @@ import {
   initAvatarRecolorTextures,
   isHabboDanceAction,
   normalizeAvatarColors,
+  ensureHabboSingleSprite,
   preloadAvatarTextures,
   preloadHabboAvatarSprites,
   toLocalHabboProxyUrl,
@@ -30,6 +31,10 @@ import {
   DEFAULT_LOFT_PROPS,
   DOOR_ROW,
   FLOOR_THICKNESS,
+  MAX_EXPAND_COL,
+  MAX_EXPAND_ROW,
+  MIN_EXPAND_COL,
+  MIN_EXPAND_ROW,
   PALETTE,
   TILE_H,
   TILE_W,
@@ -51,15 +56,59 @@ import type {
   AvatarColors,
   ChatMessageData,
   ChatMode,
+  CustomWallsConfig,
   FacingDir,
+  FloorplanAction,
+  FloorplanTool,
   FurniSpriteMeta,
   GameStateSnapshot,
   GridPos,
   PlacedFurni,
   RemotePlayerState,
+  RoomCategory,
   RoomInitPayload,
   ScreenState,
 } from '../types';
+
+interface FloorplanSnapshot {
+  floorTiles: string[];
+  customWalls: CustomWallsConfig;
+  doorTile: GridPos | null;
+}
+
+interface CustomWallSets {
+  addLeft: Set<string>;
+  removeLeft: Set<string>;
+  addRight: Set<string>;
+  removeRight: Set<string>;
+}
+
+function createEmptyWallSets(): CustomWallSets {
+  return {
+    addLeft: new Set(),
+    removeLeft: new Set(),
+    addRight: new Set(),
+    removeRight: new Set(),
+  };
+}
+
+function wallSetsToConfig(sets: CustomWallSets): CustomWallsConfig {
+  return {
+    addLeft: Array.from(sets.addLeft),
+    removeLeft: Array.from(sets.removeLeft),
+    addRight: Array.from(sets.addRight),
+    removeRight: Array.from(sets.removeRight),
+  };
+}
+
+function configToWallSets(cfg?: CustomWallsConfig | null): CustomWallSets {
+  return {
+    addLeft: new Set(cfg?.addLeft ?? []),
+    removeLeft: new Set(cfg?.removeLeft ?? []),
+    addRight: new Set(cfg?.addRight ?? []),
+    removeRight: new Set(cfg?.removeRight ?? []),
+  };
+}
 
 interface ActiveBubble {
   data: ChatMessageData;
@@ -92,12 +141,15 @@ interface RemotePlayerEntity {
   nameTag: HTMLDivElement;
   typingBubble: HTMLDivElement;
   typingDotsTimer: number;
+  talkTimer: number;
   domImg?: HTMLImageElement;
 }
 
 interface PlacedFurniEntity {
   data: PlacedFurni;
   sprite: Phaser.GameObjects.Image;
+  baseBand?: number;
+  extraBandSprites?: Array<{ band: number; sprite: Phaser.GameObjects.Image }>;
   anchorX: number;
   anchorY: number;
 }
@@ -123,6 +175,8 @@ export interface LoftRealtimeHooks {
   onAction?: (action: AvatarAction) => void;
   onTileAdd?: (col: number, row: number) => void;
   onTileRemove?: (col: number, row: number) => void;
+  onFloorplanSync?: (floorTiles: string[], customWalls: CustomWallsConfig, doorTile: GridPos | null) => void;
+  onFloorplanStateChange?: () => void;
   onPropsChange?: (enabled: boolean) => void;
   onFurniPlace?: (draft: FurniPlacementDraft, col: number, row: number) => void;
   onFurniMove?: (id: string, col: number, row: number, dir: number) => void;
@@ -150,8 +204,9 @@ export class LoftScene extends Phaser.Scene {
   private audio!: LoftAudio;
   private screenState: ScreenState = 'title';
   private roomId = 'loft-main';
-  private roomName = 'Quiet Corner Loft';
+  private roomName = 'Hubbo Hotel';
   private roomDescription = '';
+  private roomCategory: RoomCategory = 'Chat';
   private ownerId = 'system-loft';
   private ownerUsername = 'LoftHost';
   private isOwner = false;
@@ -163,6 +218,7 @@ export class LoftScene extends Phaser.Scene {
   private habboUsername = '';
   private habboFigure = '';
   private habboLoadVersion = 0;
+  private onDemandHabboKeys = new Set<string>();
   private habboDomImg: HTMLImageElement | null = null;
   private avatarPortraitDataUrl = '';
   private remotePlayers = new Map<string, RemotePlayerEntity>();
@@ -177,26 +233,39 @@ export class LoftScene extends Phaser.Scene {
   private propsEnabled = false;
   private blockedTiles = new Set<string>();
   private floorTiles: Set<string> = createDefaultFloorTiles();
+  private customWalls: CustomWallSets = createEmptyWallSets();
+  private doorTile: GridPos | null = { col: -1, row: DOOR_ROW };
   private buildMode = false;
-  private dragAction: 'add' | 'remove' | null = null;
+  private floorplanTool: FloorplanTool = 'tile';
+  private floorplanAction: FloorplanAction = 'add';
+  private floorplanUndoStack: FloorplanSnapshot[] = [];
+  private floorplanDragMode: 'add' | 'delete' | null = null;
+  private floorplanStrokeSnapshot: FloorplanSnapshot | null = null;
+  private floorplanStrokeChanged = false;
+  private floorplanStrokeTouched = new Set<string>();
+  private expandRectStart: GridPos | null = null;
+  private expandRectEnd: GridPos | null = null;
+  private expandRectAction: FloorplanAction = 'add';
   private floorGfx!: Phaser.GameObjects.Graphics;
+  private doorMarkerGfx!: Phaser.GameObjects.Graphics;
   private wallLayers: Phaser.GameObjects.Graphics[] = [];
 
   // World origin (center of tile 0,0)
   private originX = 0;
   private originY = 0;
 
-  // Avatar state (starts near center-left of loft, matching reference image!)
-  private avatarCol = 3;
-  private avatarRow = 5;
+  // Avatar state (starts on doorway tile facing into the room)
+  private avatarCol = -1;
+  private avatarRow = DOOR_ROW;
   private avatarX = 0;
   private avatarY = 0;
-  private avatarFacing: FacingDir = 0; // SE facing, matching reference!
+  private avatarFacing: FacingDir = 0; // SE facing into the room
   private avatarAction: AvatarAction = '';
   private danceTimer = 0;
   private actionAnimTimer = 0;
+  private talkTimer = 0;
   private path: GridPos[] = [];
-  private segmentStart: GridPos = { col: 3, row: 5 };
+  private segmentStart: GridPos = { col: -1, row: DOOR_ROW };
   private segmentTarget: GridPos | null = null;
   private segmentProgress = 0;
   private walkAnimTimer = 0;
@@ -257,6 +326,7 @@ export class LoftScene extends Phaser.Scene {
   private sidebarInset = 276;
   private cameraPanX = 0;
   private cameraPanY = 0;
+  private cameraFollowEnabled = true;
   private panDrag: {
     pointerId: number;
     startX: number;
@@ -285,8 +355,19 @@ export class LoftScene extends Phaser.Scene {
     this.propSprites = [];
     this.wallLayers = [];
     this.floorTiles = createDefaultFloorTiles();
+    this.customWalls = createEmptyWallSets();
+    this.doorTile = { col: -1, row: DOOR_ROW };
     this.buildMode = false;
-    this.dragAction = null;
+    this.floorplanTool = 'tile';
+    this.floorplanAction = 'add';
+    this.floorplanUndoStack = [];
+    this.floorplanDragMode = null;
+    this.floorplanStrokeSnapshot = null;
+    this.floorplanStrokeChanged = false;
+    this.floorplanStrokeTouched.clear();
+    this.expandRectStart = null;
+    this.expandRectEnd = null;
+    this.expandRectAction = 'add';
     this.paused = false;
   }
 
@@ -310,6 +391,7 @@ export class LoftScene extends Phaser.Scene {
     this.originY = 0;
 
     this.floorGfx = this.add.graphics().setDepth(10);
+    this.doorMarkerGfx = this.add.graphics().setDepth(4490);
     this.rebuildRoomArchitecture();
 
     // Hover guidance tile, destination marker & selected furni highlight
@@ -368,6 +450,39 @@ export class LoftScene extends Phaser.Scene {
         }
       }
 
+      if (this.buildMode && this.expandRectStart) {
+        if (pointer.isDown) {
+          const worldPt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+          const iso = worldToIso(worldPt.x, worldPt.y, this.originX, this.originY);
+          const nextEnd = this.clampExpandPos(iso);
+          if (
+            !this.expandRectEnd ||
+            this.expandRectEnd.col !== nextEnd.col ||
+            this.expandRectEnd.row !== nextEnd.row
+          ) {
+            this.expandRectEnd = nextEnd;
+            this.audio?.playHover();
+            this.drawFloorplanRectPreview(this.expandRectStart, nextEnd, this.expandRectAction);
+          }
+        }
+        return;
+      }
+
+      if (this.buildMode && this.floorplanDragMode && pointer.isDown) {
+        const worldPt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+        const iso = worldToIso(worldPt.x, worldPt.y, this.originX, this.originY);
+        const k = tileKey(iso.col, iso.row);
+        if (!this.floorplanStrokeTouched.has(k)) {
+          this.floorplanStrokeTouched.add(k);
+          if (this.applyFloorplanSingle(iso.col, iso.row, this.floorplanDragMode, true)) {
+            this.floorplanStrokeChanged = true;
+            this.audio?.playHover();
+          }
+        }
+        this.handlePointerMove(pointer);
+        return;
+      }
+
       if (pointer.event && pointer.event.target !== this.game.canvas) {
         this.lastPointerScreen = null;
         this.refreshHoveredPlayer();
@@ -376,19 +491,6 @@ export class LoftScene extends Phaser.Scene {
       this.lastPointerScreen = { x: pointer.x, y: pointer.y };
       this.refreshHoveredPlayer();
       this.handlePointerMove(pointer);
-      if (this.buildMode && this.dragAction && pointer.isDown) {
-        const worldPt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-        const iso = worldToIso(worldPt.x, worldPt.y, this.originX, this.originY);
-        if (this.dragAction === 'add') {
-          if (this.addTile(iso.col, iso.row, true)) {
-            this.handlePointerMove(pointer);
-          }
-        } else if (this.dragAction === 'remove') {
-          if (this.removeTile(iso.col, iso.row, true)) {
-            this.handlePointerMove(pointer);
-          }
-        }
-      }
     });
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
@@ -412,37 +514,74 @@ export class LoftScene extends Phaser.Scene {
       }
 
       if (this.buildMode) {
-        if (!this.hasRights) {
-          this.realtimeHooks.onToast?.('You need room rights to edit the floorplan.');
+        if (!this.isOwner) {
+          this.realtimeHooks.onToast?.('Only the room owner can edit the floorplan.');
           return;
         }
         const worldPt = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
         const iso = worldToIso(worldPt.x, worldPt.y, this.originX, this.originY);
+        const rightBtn = pointer.rightButtonDown();
         const shiftHeld = Boolean((pointer.event as MouseEvent | PointerEvent | undefined)?.shiftKey);
-        const isRemove = pointer.rightButtonDown() || shiftHeld;
-        if (isRemove) {
-          if (this.canRemoveTile(iso.col, iso.row)) {
-            this.dragAction = 'remove';
-            this.removeTile(iso.col, iso.row, true);
+
+        if (this.floorplanTool === 'door') {
+          if (this.floorTiles.has(tileKey(iso.col, iso.row))) {
+            this.setDoorTileAction(iso.col, iso.row);
             this.handlePointerMove(pointer);
-            return;
           }
-        } else if (isExpandableTile(iso.col, iso.row, this.floorTiles)) {
-          this.dragAction = 'add';
-          this.addTile(iso.col, iso.row, true);
-          this.handlePointerMove(pointer);
           return;
         }
-        // Dragging empty background in build mode pans the room view
-        this.panDrag = {
-          pointerId: pointer.id,
-          startX: pointer.x,
-          startY: pointer.y,
-          startPanX: this.cameraPanX,
-          startPanY: this.cameraPanY,
-          active: false,
-          button: pointer.button,
-        };
+
+        const effectiveAction: FloorplanAction = rightBtn ? 'delete' : this.floorplanAction;
+
+        // Shift+drag draws a rectangle for tiles or left/right walls (add or delete)
+        if (shiftHeld) {
+          this.expandRectStart = this.clampExpandPos(iso);
+          this.expandRectEnd = this.expandRectStart;
+          this.expandRectAction = effectiveAction;
+          this.drawFloorplanRectPreview(this.expandRectStart, this.expandRectEnd, this.expandRectAction);
+          return;
+        }
+
+        // In Tile tool + Add mode, clicking an already-placed tile starts a delete stroke
+        let strokeAction: FloorplanAction = effectiveAction;
+        if (
+          this.floorplanTool === 'tile' &&
+          !rightBtn &&
+          this.floorplanAction === 'add' &&
+          this.floorTiles.has(tileKey(iso.col, iso.row))
+        ) {
+          strokeAction = 'delete';
+        }
+
+        // If dragging empty background far away in Add mode, allow panning instead
+        if (
+          this.floorplanTool === 'tile' &&
+          strokeAction === 'add' &&
+          !isExpandableTile(iso.col, iso.row, this.floorTiles) &&
+          !this.floorTiles.has(tileKey(iso.col, iso.row))
+        ) {
+          this.panDrag = {
+            pointerId: pointer.id,
+            startX: pointer.x,
+            startY: pointer.y,
+            startPanX: this.cameraPanX,
+            startPanY: this.cameraPanY,
+            active: false,
+            button: pointer.button,
+          };
+          return;
+        }
+
+        this.floorplanDragMode = strokeAction;
+        this.floorplanStrokeSnapshot = this.captureFloorplanSnapshot();
+        this.floorplanStrokeChanged = false;
+        this.floorplanStrokeTouched.clear();
+        this.floorplanStrokeTouched.add(tileKey(iso.col, iso.row));
+        if (this.applyFloorplanSingle(iso.col, iso.row, strokeAction, true)) {
+          this.floorplanStrokeChanged = true;
+          this.audio?.playClick();
+        }
+        this.handlePointerMove(pointer);
         return;
       }
 
@@ -459,7 +598,30 @@ export class LoftScene extends Phaser.Scene {
     });
 
     const clearDrag = (pointer?: Phaser.Input.Pointer) => {
-      this.dragAction = null;
+      if (this.expandRectStart && this.expandRectEnd) {
+        const start = this.expandRectStart;
+        const end = this.expandRectEnd;
+        const action = this.expandRectAction;
+        this.expandRectStart = null;
+        this.expandRectEnd = null;
+        this.applyFloorplanRect(start, end, action);
+        this.hoverGfx?.clear();
+        if (pointer && (!pointer.event || pointer.event.target === this.game.canvas)) {
+          this.handlePointerMove(pointer);
+        }
+      }
+      if (this.floorplanDragMode) {
+        const snap = this.floorplanStrokeSnapshot;
+        const changed = this.floorplanStrokeChanged;
+        this.floorplanDragMode = null;
+        this.floorplanStrokeSnapshot = null;
+        this.floorplanStrokeChanged = false;
+        this.floorplanStrokeTouched.clear();
+        if (changed && snap) {
+          this.pushFloorplanUndo(snap);
+          this.emitFloorplanSync();
+        }
+      }
       if (this.panDrag && (!pointer || pointer.id === this.panDrag.pointerId)) {
         const drag = this.panDrag;
         this.panDrag = null;
@@ -521,6 +683,11 @@ export class LoftScene extends Phaser.Scene {
       }
       for (const pf of this.placedFurni.values()) {
         pf.sprite.destroy();
+        if (pf.extraBandSprites) {
+          for (const extra of pf.extraBandSprites) {
+            extra.sprite.destroy();
+          }
+        }
       }
       this.placedFurni.clear();
     });
@@ -537,7 +704,8 @@ export class LoftScene extends Phaser.Scene {
     this.lastPointerScreen = null;
     this.hoveredTile = null;
     this.panDrag = null;
-    this.dragAction = null;
+    this.expandRectStart = null;
+    this.expandRectEnd = null;
     this.hoverGfx?.clear();
     this.clearAllSpeechBubbles();
     this.setTyping(false);
@@ -590,6 +758,10 @@ export class LoftScene extends Phaser.Scene {
 
   public getRoomName(): string {
     return this.roomName;
+  }
+
+  public getRoomCategory(): RoomCategory {
+    return this.roomCategory;
   }
 
   public getHasRights(): boolean {
@@ -657,11 +829,13 @@ export class LoftScene extends Phaser.Scene {
       return true;
     }
 
-    const ok = await preloadHabboAvatarSprites(this, { username: clean }, this.avatarFacing, () => {
+    const onSync = () => {
       if (this.avatarSprite && this.habboUsername === clean && !this.habboFigure) {
         this.syncAvatarVisual(this.segmentTarget !== null || this.path.length > 0);
       }
-    });
+    };
+    const targetDir = this.avatarFacing;
+    const ok = await preloadHabboAvatarSprites(this, { username: clean }, targetDir, onSync, onSync);
     if (version !== this.habboLoadVersion) {
       return false;
     }
@@ -686,11 +860,28 @@ export class LoftScene extends Phaser.Scene {
       return true;
     }
 
-    const ok = await preloadHabboAvatarSprites(this, { figure: clean }, this.avatarFacing, () => {
+    const onSync = () => {
       if (this.avatarSprite && this.habboFigure === clean) {
         this.syncAvatarVisual(this.segmentTarget !== null || this.path.length > 0);
       }
-    });
+    };
+    const targetDir = this.avatarFacing;
+    const currentAction = this.avatarAction;
+    const isCurrentlyMoving = this.segmentTarget !== null || this.path.length > 0;
+
+    // Immediately switch the look state if idle resolves, and pre-warm current pose/walk frame in parallel
+    const lookRef: HabboLookRef = { figure: clean };
+    const extraWarm: Promise<boolean>[] = [];
+    if (isCurrentlyMoving) {
+      extraWarm.push(ensureHabboSingleSprite(this, lookRef, targetDir, true, this.walkFrame));
+    } else if (currentAction === 'sit' || currentAction === 'lay') {
+      extraWarm.push(ensureHabboSingleSprite(this, lookRef, targetDir, false, 0, currentAction, 0, 0, false));
+    }
+
+    const [ok] = await Promise.all([
+      preloadHabboAvatarSprites(this, lookRef, targetDir, onSync, onSync),
+      ...extraWarm,
+    ]);
     if (version !== this.habboLoadVersion) {
       return false;
     }
@@ -748,24 +939,166 @@ export class LoftScene extends Phaser.Scene {
   }
 
   public setBuildMode(enabled: boolean): void {
-    if (enabled && !this.hasRights) {
-      this.realtimeHooks.onToast?.('You need room rights to expand the floorplan.');
+    if (enabled && !this.isOwner) {
+      this.realtimeHooks.onToast?.('Only the room owner can edit the floorplan.');
       return;
     }
     if (this.buildMode === enabled) return;
     if (enabled) this.cancelFurniPlacement();
     this.buildMode = enabled;
-    this.dragAction = null;
+    this.floorplanDragMode = null;
+    this.floorplanStrokeSnapshot = null;
+    this.floorplanStrokeChanged = false;
+    this.floorplanStrokeTouched.clear();
+    this.expandRectStart = null;
+    this.expandRectEnd = null;
     this.hoveredTile = null;
     if (this.hoverGfx) {
       this.hoverGfx.clear();
-      // In build mode, draw hover preview above walls so expanding behind back walls is clearly visible
+      // In floorplan mode, draw hover preview above walls so editing behind back walls is clearly visible
       this.hoverGfx.setDepth(enabled ? 4500 : 20);
     }
+    this.refreshDoorMarker();
+    this.realtimeHooks.onFloorplanStateChange?.();
   }
 
   public getBuildMode(): boolean {
     return this.buildMode;
+  }
+
+  public setFloorplanTool(tool: FloorplanTool): void {
+    if (this.floorplanTool === tool) return;
+    this.floorplanTool = tool;
+    this.expandRectStart = null;
+    this.expandRectEnd = null;
+    this.floorplanDragMode = null;
+    this.hoveredTile = null;
+    this.hoverGfx?.clear();
+    this.refreshDoorMarker();
+    this.realtimeHooks.onFloorplanStateChange?.();
+  }
+
+  public getFloorplanTool(): FloorplanTool {
+    return this.floorplanTool;
+  }
+
+  public setFloorplanAction(action: FloorplanAction): void {
+    if (this.floorplanAction === action) return;
+    this.floorplanAction = action;
+    this.expandRectStart = null;
+    this.expandRectEnd = null;
+    this.hoveredTile = null;
+    this.hoverGfx?.clear();
+    this.realtimeHooks.onFloorplanStateChange?.();
+  }
+
+  public getFloorplanAction(): FloorplanAction {
+    return this.floorplanAction;
+  }
+
+  public getFloorplanUndoCount(): number {
+    return this.floorplanUndoStack.length;
+  }
+
+  private captureFloorplanSnapshot(): FloorplanSnapshot {
+    return {
+      floorTiles: Array.from(this.floorTiles),
+      customWalls: wallSetsToConfig(this.customWalls),
+      doorTile: this.doorTile ? { ...this.doorTile } : null,
+    };
+  }
+
+  private pushFloorplanUndo(snap: FloorplanSnapshot): void {
+    this.floorplanUndoStack.push(snap);
+    if (this.floorplanUndoStack.length > 30) {
+      this.floorplanUndoStack.shift();
+    }
+    this.realtimeHooks.onFloorplanStateChange?.();
+  }
+
+  private emitFloorplanSync(): void {
+    this.realtimeHooks.onFloorplanSync?.(
+      Array.from(this.floorTiles),
+      wallSetsToConfig(this.customWalls),
+      this.doorTile ? { ...this.doorTile } : null
+    );
+  }
+
+  public undoFloorplan(): boolean {
+    if (!this.isOwner || this.floorplanUndoStack.length === 0) return false;
+    const prev = this.floorplanUndoStack.pop()!;
+    this.floorTiles = new Set(prev.floorTiles);
+    this.customWalls = configToWallSets(prev.customWalls);
+    this.doorTile = prev.doorTile ? { ...prev.doorTile } : null;
+    for (const k of Array.from(this.blockedTiles)) {
+      if (!this.floorTiles.has(k)) this.blockedTiles.delete(k);
+    }
+    if (this.texturesReady) {
+      this.rebuildRoomArchitecture();
+      this.syncPropsToFloorTiles();
+      this.computeRoomBounds();
+      this.updateCameraScroll();
+      this.refreshAllAvatarDepths();
+    }
+    this.audio?.playClick();
+    this.emitFloorplanSync();
+    this.realtimeHooks.onFloorplanStateChange?.();
+    return true;
+  }
+
+  public applyFloorplanSync(data: {
+    floorTiles: string[];
+    customWalls?: CustomWallsConfig;
+    doorTile?: GridPos | null;
+  }): void {
+    if (data.floorTiles.length > 0) {
+      this.floorTiles = new Set(data.floorTiles);
+    }
+    this.customWalls = configToWallSets(data.customWalls);
+    this.doorTile = data.doorTile ? { ...data.doorTile } : null;
+    if (this.texturesReady) {
+      this.rebuildRoomArchitecture();
+      this.syncPropsToFloorTiles();
+      this.computeRoomBounds();
+      this.updateCameraScroll();
+      this.refreshAllAvatarDepths();
+    }
+  }
+
+  private getActiveDoorTile(): GridPos | null {
+    if (this.doorTile && this.floorTiles.has(tileKey(this.doorTile.col, this.doorTile.row))) {
+      return this.doorTile;
+    }
+    if (this.floorTiles.has(tileKey(-1, DOOR_ROW))) {
+      return { col: -1, row: DOOR_ROW };
+    }
+    return null;
+  }
+
+  private refreshDoorMarker(): void {
+    if (!this.doorMarkerGfx) return;
+    this.doorMarkerGfx.clear();
+    if (!this.buildMode) return;
+    const door = this.getActiveDoorTile();
+    if (!door) return;
+    const pts = tileDiamond(door.col, door.row, this.originX, this.originY);
+    const cx = (pts[0][0] + pts[2][0]) / 2;
+    const cy = (pts[0][1] + pts[2][1]) / 2;
+    this.doorMarkerGfx.fillStyle(0x38bdf8, 0.28);
+    this.doorMarkerGfx.beginPath();
+    this.doorMarkerGfx.moveTo(pts[0][0], pts[0][1]);
+    this.doorMarkerGfx.lineTo(pts[1][0], pts[1][1]);
+    this.doorMarkerGfx.lineTo(pts[2][0], pts[2][1]);
+    this.doorMarkerGfx.lineTo(pts[3][0], pts[3][1]);
+    this.doorMarkerGfx.closePath();
+    this.doorMarkerGfx.fillPath();
+    this.doorMarkerGfx.lineStyle(2, 0x7dd3fc, 0.95);
+    this.doorMarkerGfx.strokePath();
+    // Tiny crisp doorway arch icon inside the diamond
+    this.doorMarkerGfx.lineStyle(2, 0xe0f2fe, 0.95);
+    this.doorMarkerGfx.strokeRect(cx - 5, cy - 6, 10, 12);
+    this.doorMarkerGfx.fillStyle(0xe0f2fe, 1);
+    this.doorMarkerGfx.fillCircle(cx + 2, cy, 1.2);
   }
 
   private getFurniFootprint(col: number, row: number, xdim: number, ydim: number, dir: number): string[] {
@@ -779,6 +1112,16 @@ export class LoftScene extends Phaser.Scene {
       }
     }
     return cells;
+  }
+
+  /**
+   * Maps Habbo furni dir (0=NE, 2=SE, 4=SW, 6=NW) to internal FacingDir (0=SE, 2=SW, 4=NW, 6=NE).
+   */
+  private furniDirToFacing(dir: number): FacingDir {
+    if (dir === 0 || dir === 2 || dir === 4 || dir === 6) {
+      return ((dir + 6) % 8) as FacingDir;
+    }
+    return (Math.max(0, Math.min(7, Math.round(dir))) as FacingDir);
   }
 
   private canRemoveTile(col: number, row: number): boolean {
@@ -809,7 +1152,7 @@ export class LoftScene extends Phaser.Scene {
   }
 
   public addTile(col: number, row: number, playSfx = false, fromRemote = false): boolean {
-    if (!fromRemote && !this.hasRights) return false;
+    if (!fromRemote && !this.isOwner) return false;
     if (!isExpandableTile(col, row, this.floorTiles)) return false;
     this.floorTiles.add(tileKey(col, row));
     if (this.texturesReady) {
@@ -827,8 +1170,205 @@ export class LoftScene extends Phaser.Scene {
     return true;
   }
 
+  private clampExpandPos(pos: GridPos): GridPos {
+    return {
+      col: Math.max(MIN_EXPAND_COL, Math.min(MAX_EXPAND_COL, pos.col)),
+      row: Math.max(MIN_EXPAND_ROW, Math.min(MAX_EXPAND_ROW, pos.row)),
+    };
+  }
+
+  private applyFloorplanSingle(
+    col: number,
+    row: number,
+    action: FloorplanAction,
+    deferSync = false
+  ): boolean {
+    const key = tileKey(col, row);
+    if (this.floorplanTool === 'tile') {
+      if (action === 'add') {
+        if (!isExpandableTile(col, row, this.floorTiles)) return false;
+        this.floorTiles.add(key);
+      } else {
+        if (!this.canRemoveTile(col, row)) return false;
+        this.floorTiles.delete(key);
+        this.blockedTiles.delete(key);
+        if (this.path.length > 0 && this.path.some((p) => p.col === col && p.row === row)) {
+          const goal = this.path[this.path.length - 1];
+          if (!this.walkTo(goal.col, goal.row, false)) this.path = [];
+        }
+      }
+    } else if (this.floorplanTool === 'wall-left' || this.floorplanTool === 'wall-right') {
+      if (!this.floorTiles.has(key)) return false;
+      const isLeft = this.floorplanTool === 'wall-left';
+      const addSet = isLeft ? this.customWalls.addLeft : this.customWalls.addRight;
+      const remSet = isLeft ? this.customWalls.removeLeft : this.customWalls.removeRight;
+      if (action === 'add') {
+        if (addSet.has(key) && !remSet.has(key)) return false;
+        addSet.add(key);
+        remSet.delete(key);
+      } else {
+        if (remSet.has(key) && !addSet.has(key)) return false;
+        remSet.add(key);
+        addSet.delete(key);
+      }
+    } else {
+      return false;
+    }
+
+    if (this.texturesReady) {
+      this.rebuildRoomArchitecture();
+      this.syncPropsToFloorTiles();
+      this.computeRoomBounds();
+      this.updateCameraScroll();
+      this.refreshAllAvatarDepths();
+    }
+    if (!deferSync) {
+      this.emitFloorplanSync();
+    }
+    return true;
+  }
+
+  private setDoorTileAction(col: number, row: number): boolean {
+    if (!this.isOwner) return false;
+    if (!this.floorTiles.has(tileKey(col, row))) return false;
+    if (this.doorTile && this.doorTile.col === col && this.doorTile.row === row) return false;
+    const snap = this.captureFloorplanSnapshot();
+    this.doorTile = { col, row };
+    this.pushFloorplanUndo(snap);
+    if (this.texturesReady) {
+      this.rebuildRoomArchitecture();
+      this.refreshAllAvatarDepths();
+    }
+    this.audio?.playClick();
+    this.emitFloorplanSync();
+    this.realtimeHooks.onToast?.(`Doorway set to tile (${col}, ${row}).`);
+    return true;
+  }
+
+  private applyFloorplanRect(start: GridPos, end: GridPos, action: FloorplanAction): number {
+    if (!this.isOwner) return 0;
+    const s = this.clampExpandPos(start);
+    const e = this.clampExpandPos(end);
+    const minCol = Math.min(s.col, e.col);
+    const maxCol = Math.max(s.col, e.col);
+    const minRow = Math.min(s.row, e.row);
+    const maxRow = Math.max(s.row, e.row);
+    const snap = this.captureFloorplanSnapshot();
+
+    if (this.floorplanTool === 'wall-left' || this.floorplanTool === 'wall-right') {
+      const isLeft = this.floorplanTool === 'wall-left';
+      const addSet = isLeft ? this.customWalls.addLeft : this.customWalls.addRight;
+      const remSet = isLeft ? this.customWalls.removeLeft : this.customWalls.removeRight;
+      let changed = 0;
+      for (let c = minCol; c <= maxCol; c++) {
+        for (let r = minRow; r <= maxRow; r++) {
+          const key = tileKey(c, r);
+          if (!this.floorTiles.has(key)) continue;
+          if (action === 'add') {
+            if (!addSet.has(key) || remSet.has(key)) {
+              addSet.add(key);
+              remSet.delete(key);
+              changed++;
+            }
+          } else {
+            if (!remSet.has(key) || addSet.has(key)) {
+              remSet.add(key);
+              addSet.delete(key);
+              changed++;
+            }
+          }
+        }
+      }
+      if (changed === 0) return 0;
+      this.pushFloorplanUndo(snap);
+      if (this.texturesReady) {
+        this.rebuildRoomArchitecture();
+        this.refreshAllAvatarDepths();
+      }
+      this.audio?.playClick();
+      this.emitFloorplanSync();
+      return changed;
+    }
+
+    if (this.floorplanTool !== 'tile') return 0;
+
+    if (action === 'delete') {
+      let removed = 0;
+      for (let c = minCol; c <= maxCol; c++) {
+        for (let r = minRow; r <= maxRow; r++) {
+          if (!this.canRemoveTile(c, r)) continue;
+          const key = tileKey(c, r);
+          this.floorTiles.delete(key);
+          this.blockedTiles.delete(key);
+          removed++;
+        }
+      }
+      if (removed === 0) return 0;
+      if (this.path.length > 0 && this.path.some((p) => !this.floorTiles.has(tileKey(p.col, p.row)))) {
+        const goal = this.path[this.path.length - 1];
+        if (!this.walkTo(goal.col, goal.row, false)) this.path = [];
+      }
+      this.pushFloorplanUndo(snap);
+      if (this.texturesReady) {
+        this.rebuildRoomArchitecture();
+        this.syncPropsToFloorTiles();
+        this.computeRoomBounds();
+        this.updateCameraScroll();
+        this.refreshAllAvatarDepths();
+      }
+      this.audio?.playClick();
+      this.emitFloorplanSync();
+      return removed;
+    }
+
+    // Tile rectangle Add (BFS passes from existing floor so every tile connects cleanly)
+    const pending = new Set<string>();
+    for (let c = minCol; c <= maxCol; c++) {
+      for (let r = minRow; r <= maxRow; r++) {
+        const key = tileKey(c, r);
+        if (!this.floorTiles.has(key)) pending.add(key);
+      }
+    }
+    if (pending.size === 0) return 0;
+
+    let added = 0;
+    let progressed = true;
+    while (progressed && pending.size > 0) {
+      progressed = false;
+      for (const key of Array.from(pending)) {
+        const { col, row } = parseTileKey(key);
+        if (isExpandableTile(col, row, this.floorTiles)) {
+          this.floorTiles.add(key);
+          pending.delete(key);
+          added++;
+          progressed = true;
+        }
+      }
+    }
+
+    if (added === 0) {
+      this.realtimeHooks.onToast?.('Connect new tiles to the existing floor.');
+      return 0;
+    }
+
+    this.pushFloorplanUndo(snap);
+    if (this.texturesReady) {
+      this.rebuildRoomArchitecture();
+      this.syncPropsToFloorTiles();
+      this.computeRoomBounds();
+      this.updateCameraScroll();
+      this.refreshAllAvatarDepths();
+    }
+    this.audio?.playClick();
+    this.emitFloorplanSync();
+    if (pending.size > 0) {
+      this.realtimeHooks.onToast?.('Some tiles were skipped because they were not connected to the floor.');
+    }
+    return added;
+  }
+
   public removeTile(col: number, row: number, playSfx = false, fromRemote = false): boolean {
-    if (!fromRemote && (!this.hasRights || !this.canRemoveTile(col, row))) return false;
+    if (!fromRemote && (!this.isOwner || !this.canRemoveTile(col, row))) return false;
     const key = tileKey(col, row);
     if (!this.floorTiles.has(key)) return false;
     this.floorTiles.delete(key);
@@ -886,8 +1426,7 @@ export class LoftScene extends Phaser.Scene {
   }
 
   public setPropsEnabled(enabled: boolean, fromRemote = false): void {
-    if (!fromRemote && !this.hasRights) {
-      this.realtimeHooks.onToast?.('You need room rights to toggle props.');
+    if (!fromRemote && !this.isOwner) {
       return;
     }
     this.propsEnabled = enabled;
@@ -980,6 +1519,28 @@ export class LoftScene extends Phaser.Scene {
         this.getAvatarTopOffset(this.avatarSprite, this.habboDomImg)
     );
     this.pushChatBubble(data, spawnX, spawnBaseY, this.getLocalLook());
+    this.talkTimer = 2.6;
+    const localLook = this.getLocalLook();
+    if (hasHabboLook(localLook) && this.avatarAction !== 'lay') {
+      const isMoving = this.segmentTarget !== null || this.path.length > 0;
+      const pose: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = isMoving
+        ? ''
+        : this.avatarAction === 'sit' || this.avatarAction === 'wav'
+          ? this.avatarAction
+          : '';
+      void ensureHabboSingleSprite(
+        this,
+        localLook,
+        this.avatarFacing,
+        isMoving,
+        this.walkFrame,
+        pose,
+        pose === 'wav' ? Math.floor(this.actionAnimTimer / 0.18) % 2 : 0,
+        0,
+        false,
+        true
+      );
+    }
     this.realtimeHooks.onChat?.(text, clientMsgId, mode, whisperTo?.id);
     this.onChatCallback?.(data);
   }
@@ -1020,6 +1581,7 @@ export class LoftScene extends Phaser.Scene {
     this.roomId = payload.roomId;
     this.roomName = payload.roomName;
     this.roomDescription = payload.roomDescription;
+    this.roomCategory = payload.roomCategory || 'Chat';
     this.ownerId = payload.ownerId;
     this.ownerUsername = payload.ownerUsername;
     this.isOwner = payload.isOwner;
@@ -1027,7 +1589,7 @@ export class LoftScene extends Phaser.Scene {
     this.wallColor = payload.wallColor || '#b2b4bc';
     this.floorColor = payload.floorColor || '#99986c';
 
-    if (!this.hasRights && this.buildMode) {
+    if (!this.isOwner && this.buildMode) {
       this.setBuildMode(false);
     }
 
@@ -1044,25 +1606,42 @@ export class LoftScene extends Phaser.Scene {
       this.avatarMenuTargetId = null;
     }
 
-    // Sync authoritative floor tiles
+    // Sync authoritative floor tiles, custom walls & doorway tile
+    if (switchingRoom) {
+      this.floorplanUndoStack = [];
+    }
+    this.customWalls = configToWallSets(payload.customWalls);
+    this.doorTile = payload.doorTile !== undefined
+      ? (payload.doorTile ? { ...payload.doorTile } : null)
+      : (payload.floorTiles.includes(tileKey(-1, DOOR_ROW)) ? { col: -1, row: DOOR_ROW } : null);
+
     if (payload.floorTiles.length > 0) {
       this.floorTiles = new Set(payload.floorTiles);
       if (
         switchingRoom ||
         !this.floorTiles.has(tileKey(Math.round(this.avatarCol), Math.round(this.avatarRow)))
       ) {
-        const preferred = this.floorTiles.has('3,5')
-          ? '3,5'
-          : payload.floorTiles[Math.floor(payload.floorTiles.length / 2)] ?? payload.floorTiles[0];
+        const activeDoor = this.getActiveDoorTile();
+        const doorKey = activeDoor ? tileKey(activeDoor.col, activeDoor.row) : tileKey(-1, DOOR_ROW);
+        const insideDoorKey = tileKey(0, DOOR_ROW);
+        const preferred = this.floorTiles.has(doorKey)
+          ? doorKey
+          : this.floorTiles.has(insideDoorKey)
+            ? insideDoorKey
+            : this.floorTiles.has('3,5')
+              ? '3,5'
+              : payload.floorTiles[Math.floor(payload.floorTiles.length / 2)] ?? payload.floorTiles[0];
         const firstPos = parseTileKey(preferred);
         this.avatarCol = firstPos.col;
         this.avatarRow = firstPos.row;
+        this.avatarFacing = 0;
         const w = isoToWorld(firstPos.col, firstPos.row, this.originX, this.originY);
         this.avatarX = w.x;
         this.avatarY = w.y;
         this.syncAvatarVisual(false);
       }
     }
+    this.realtimeHooks.onFloorplanStateChange?.();
 
     // Reconcile placed furni
     const incomingFurniIds = new Set<string>();
@@ -1105,11 +1684,15 @@ export class LoftScene extends Phaser.Scene {
   public applyRoomSettings(settings: {
     name: string;
     description: string;
+    category?: RoomCategory;
     wallColor: string;
     floorColor: string;
   }): void {
     this.roomName = settings.name;
     this.roomDescription = settings.description;
+    if (settings.category) {
+      this.roomCategory = settings.category;
+    }
     this.wallColor = settings.wallColor;
     this.floorColor = settings.floorColor;
     if (this.texturesReady) {
@@ -1120,9 +1703,34 @@ export class LoftScene extends Phaser.Scene {
   public setLocalRights(isOwner: boolean, hasRights: boolean): void {
     this.isOwner = isOwner;
     this.hasRights = hasRights;
-    if (!hasRights && this.buildMode) {
+    if (!isOwner && this.buildMode) {
       this.setBuildMode(false);
     }
+  }
+
+  public getSupportedDirectionsForFurni(classname: string, revision: number): number[] {
+    const meta = this.furniInfoCache.get(`${classname}@${revision}`);
+    if (meta?.directions && meta.directions.length > 0) {
+      return [...meta.directions].sort((a, b) => a - b);
+    }
+    return [0, 2, 4, 6];
+  }
+
+  private prefetchFurniInfo(classname: string, revision: number): void {
+    const infoKey = `${classname}@${revision}`;
+    if (this.furniInfoCache.has(infoKey)) return;
+    void fetch(
+      `/api/habbo/furni-info?classname=${encodeURIComponent(classname)}&revision=${revision}&v=5`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((meta: FurniSpriteMeta | null) => {
+        if (meta) {
+          this.furniInfoCache.set(infoKey, meta);
+        }
+      })
+      .catch(() => {
+        // Ignore network failure
+      });
   }
 
   public startFurniPlacement(draft: FurniPlacementDraft): void {
@@ -1133,13 +1741,17 @@ export class LoftScene extends Phaser.Scene {
     this.setBuildMode(false);
     this.furniDraft = { ...draft };
     this.hoverGfx?.setDepth(4500);
+    this.prefetchFurniInfo(draft.classname, draft.revision);
   }
 
   public rotateFurniPlacement(): void {
     if (!this.furniDraft) return;
-    const dirs = [0, 2, 4, 6];
+    const dirs = this.getSupportedDirectionsForFurni(
+      this.furniDraft.classname,
+      this.furniDraft.revision
+    );
     const idx = dirs.indexOf(this.furniDraft.dir);
-    this.furniDraft.dir = dirs[(idx + 1) % dirs.length];
+    this.furniDraft.dir = idx >= 0 ? dirs[(idx + 1) % dirs.length] : dirs[0] ?? 0;
     if (this.hoveredTile) {
       this.drawFurniPlacementGhost(this.hoveredTile.col, this.hoveredTile.row);
     }
@@ -1200,6 +1812,22 @@ export class LoftScene extends Phaser.Scene {
     if (this.texturesReady) {
       this.syncPropsToFloorTiles();
     }
+    if (item.canSit || item.canLay) {
+      const cells = this.getFurniFootprint(item.col, item.row, item.xdim, item.ydim, item.dir);
+      const nextFacing = this.furniDirToFacing(item.dir);
+      const localKey = tileKey(Math.round(this.avatarCol), Math.round(this.avatarRow));
+      if (cells.includes(localKey) && this.avatarFacing !== nextFacing) {
+        this.setFacing(nextFacing);
+        this.realtimeHooks.onMove?.(Math.round(this.avatarCol), Math.round(this.avatarRow), nextFacing);
+      }
+      for (const rp of this.remotePlayers.values()) {
+        const rpKey = tileKey(Math.round(rp.col), Math.round(rp.row));
+        if (cells.includes(rpKey)) {
+          rp.facing = nextFacing;
+          rp.state.facing = nextFacing;
+        }
+      }
+    }
     if (this.selectedFurniId === item.id) {
       this.drawFurniSelectionHighlight();
       this.realtimeHooks.onSelectFurni?.(item);
@@ -1210,6 +1838,11 @@ export class LoftScene extends Phaser.Scene {
     const entity = this.placedFurni.get(id);
     if (entity) {
       entity.sprite.destroy();
+      if (entity.extraBandSprites) {
+        for (const extra of entity.extraBandSprites) {
+          extra.sprite.destroy();
+        }
+      }
       this.placedFurni.delete(id);
     }
     if (this.selectedFurniId === id) {
@@ -1223,13 +1856,41 @@ export class LoftScene extends Phaser.Scene {
   private positionFurniEntity(entity: PlacedFurniEntity): void {
     const item = entity.data;
     const pos = isoToWorld(item.col, item.row, this.originX, this.originY);
+    const drawX = Math.round(pos.x - entity.anchorX);
+    const drawY = Math.round(pos.y - entity.anchorY);
     entity.sprite.setOrigin(0, 0);
-    entity.sprite.setPosition(
-      Math.round(pos.x - entity.anchorX),
-      Math.round(pos.y - entity.anchorY)
-    );
-    const depth = item.canStand ? 500 + (item.col + item.row) : 1000 + (item.col + item.row) * 10 - 2;
+    entity.sprite.setPosition(drawX, drawY);
+    const baseBand = entity.baseBand ?? 0;
+    const depth = item.canStand
+      ? 500 + (item.col + item.row)
+      : 1000 + (item.col + item.row) * 10 + (baseBand === 0 ? -2 : baseBand);
     entity.sprite.setDepth(depth);
+    if (entity.extraBandSprites) {
+      for (const extra of entity.extraBandSprites) {
+        extra.sprite.setOrigin(0, 0);
+        extra.sprite.setPosition(drawX, drawY);
+        extra.sprite.setDepth(1000 + (item.col + item.row) * 10 + extra.band);
+      }
+    }
+  }
+
+  private async ensureFurniTexture(texKey: string, spriteUrl: string): Promise<boolean> {
+    if (this.textures.exists(texKey)) return true;
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Failed furni image'));
+        el.src = spriteUrl;
+      });
+      if (!this.textures.exists(texKey)) {
+        this.textures.addImage(texKey, img);
+        this.textures.get(texKey)?.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      }
+      return this.textures.exists(texKey);
+    } catch {
+      return false;
+    }
   }
 
   private async loadFurniSpriteForEntity(entity: PlacedFurniEntity): Promise<void> {
@@ -1239,7 +1900,7 @@ export class LoftScene extends Phaser.Scene {
     if (!meta) {
       try {
         const res = await fetch(
-          `/api/habbo/furni-info?classname=${encodeURIComponent(item.classname)}&revision=${item.revision}`
+          `/api/habbo/furni-info?classname=${encodeURIComponent(item.classname)}&revision=${item.revision}&v=5`
         );
         if (res.ok) {
           meta = (await res.json()) as FurniSpriteMeta;
@@ -1247,6 +1908,18 @@ export class LoftScene extends Phaser.Scene {
         }
       } catch {
         // Ignore network failure
+      }
+    }
+
+    if (meta?.item && typeof meta.item.height === 'number' && Number.isFinite(meta.item.height)) {
+      const authoritativeHeight = Math.max(0, meta.item.height);
+      const currentMetaEntity = this.placedFurni.get(item.id);
+      if (currentMetaEntity && currentMetaEntity.data.height !== authoritativeHeight) {
+        currentMetaEntity.data.height = authoritativeHeight;
+        this.syncAvatarVisual(this.segmentTarget !== null || this.path.length > 0);
+        for (const rp of this.remotePlayers.values()) {
+          this.syncRemoteAvatarVisual(rp, rp.segmentTarget !== null || rp.path.length > 0);
+        }
       }
     }
 
@@ -1259,32 +1932,65 @@ export class LoftScene extends Phaser.Scene {
     const frameInfo =
       meta?.frames[frameKey] ?? meta?.frames[fallbackFrameKey] ?? meta?.frames[`${dirs[0] ?? 0}_0`];
 
-    const texKey = `habbo_furni_${item.classname}_${item.revision}_d${dir}_s${state}`;
-    if (!this.textures.exists(texKey)) {
-      const spriteUrl = `/api/habbo/furni-sprite?classname=${encodeURIComponent(item.classname)}&revision=${item.revision}&dir=${dir}&state=${state}`;
-      try {
-        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const el = new Image();
-          el.onload = () => resolve(el);
-          el.onerror = () => reject(new Error('Failed furni image'));
-          el.src = spriteUrl;
-        });
-        if (!this.textures.exists(texKey)) {
-          this.textures.addImage(texKey, img);
-          this.textures.get(texKey)?.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    const bands = item.canSit && frameInfo?.depthBands && frameInfo.depthBands.length > 1
+      ? frameInfo.depthBands
+      : null;
+    const baseQuery = `classname=${encodeURIComponent(item.classname)}&revision=${item.revision}&dir=${dir}&state=${state}&v=5`;
+
+    if (bands) {
+      const results = await Promise.all(
+        bands.map(async (band) => {
+          const texKey = `habbo_furni_v5_b${band}_${item.classname}_${item.revision}_d${dir}_s${state}`;
+          const ok = await this.ensureFurniTexture(
+            texKey,
+            `/api/habbo/furni-sprite?${baseQuery}&layer=band_${band}`
+          );
+          return { band, texKey, ok };
+        })
+      );
+      const current = this.placedFurni.get(item.id);
+      if (!current || current.data.dir !== item.dir || current.data.state !== item.state) return;
+      const valid = results.filter((r) => r.ok);
+      if (valid.length === 0) return;
+
+      current.anchorX = frameInfo?.anchorX ?? Math.round(current.sprite.width / 2);
+      current.anchorY = frameInfo?.anchorY ?? Math.round(current.sprite.height - 8);
+      current.baseBand = valid[0].band;
+      current.sprite.setTexture(valid[0].texKey);
+      current.sprite.setAlpha(1);
+
+      // Tear down previous extra band sprites and rebuild for the current direction's bands
+      if (current.extraBandSprites) {
+        for (const extra of current.extraBandSprites) {
+          extra.sprite.destroy();
         }
-      } catch {
-        return;
       }
+      current.extraBandSprites = valid.slice(1).map((v) => ({
+        band: v.band,
+        sprite: this.add.image(0, 0, v.texKey).setOrigin(0, 0).setAlpha(1),
+      }));
+      this.positionFurniEntity(current);
+      this.refreshAllAvatarDepths();
+      return;
     }
 
+    const texKey = `habbo_furni_v5_${item.classname}_${item.revision}_d${dir}_s${state}`;
+    const ok = await this.ensureFurniTexture(texKey, `/api/habbo/furni-sprite?${baseQuery}`);
     const current = this.placedFurni.get(item.id);
-    if (!current || !this.textures.exists(texKey)) return;
+    if (!current || current.data.dir !== item.dir || current.data.state !== item.state || !ok) return;
     current.anchorX = frameInfo?.anchorX ?? Math.round(current.sprite.width / 2);
     current.anchorY = frameInfo?.anchorY ?? Math.round(current.sprite.height - 8);
+    current.baseBand = 0;
     current.sprite.setTexture(texKey);
     current.sprite.setAlpha(1);
+    if (current.extraBandSprites) {
+      for (const extra of current.extraBandSprites) {
+        extra.sprite.destroy();
+      }
+      current.extraBandSprites = undefined;
+    }
     this.positionFurniEntity(current);
+    this.refreshAllAvatarDepths();
   }
 
   private drawFurniSelectionHighlight(): void {
@@ -1495,6 +2201,7 @@ export class LoftScene extends Phaser.Scene {
       nameTag,
       typingBubble,
       typingDotsTimer: 0,
+      talkTimer: 0,
     };
 
     this.remotePlayers.set(player.id, entity);
@@ -1524,17 +2231,14 @@ export class LoftScene extends Phaser.Scene {
     };
     if (!hasHabboLook(look)) return;
     const expectedId = `${look.figure ?? ''}|${look.username ?? ''}`;
-    void preloadHabboAvatarSprites(this, look, entity.facing, () => {
+    const onSync = () => {
       const currentId = `${entity.state.habboFigure ?? ''}|${entity.state.habboUsername ?? ''}`;
       if (currentId === expectedId && this.remotePlayers.has(entity.state.id)) {
         this.syncRemoteAvatarVisual(entity, entity.segmentTarget !== null || entity.path.length > 0);
       }
-    }).then((ok) => {
-      if (!ok) return;
-      const currentId = `${entity.state.habboFigure ?? ''}|${entity.state.habboUsername ?? ''}`;
-      if (currentId === expectedId && this.remotePlayers.has(entity.state.id)) {
-        this.syncRemoteAvatarVisual(entity, entity.segmentTarget !== null || entity.path.length > 0);
-      }
+    };
+    void preloadHabboAvatarSprites(this, look, entity.facing, onSync, onSync).then((ok) => {
+      if (ok) onSync();
     });
   }
 
@@ -1638,12 +2342,33 @@ export class LoftScene extends Phaser.Scene {
     if (entity) {
       entity.state.typing = false;
       entity.typingBubble.classList.remove('visible');
+      entity.talkTimer = 2.6;
       const look: HabboLookRef = {
         username: msg.habboUsername || entity.state.habboUsername || undefined,
         figure: msg.habboFigure || entity.state.habboFigure || undefined,
       };
       if (hasHabboLook(look)) {
         void preloadHabboAvatarSprites(this, look, entity.facing);
+        if (entity.action !== 'lay') {
+          const isMoving = entity.segmentTarget !== null || entity.path.length > 0;
+          const pose: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = isMoving
+            ? ''
+            : entity.action === 'sit' || entity.action === 'wav'
+              ? entity.action
+              : '';
+          void ensureHabboSingleSprite(
+            this,
+            look,
+            entity.facing,
+            isMoving,
+            entity.walkFrame,
+            pose,
+            0,
+            0,
+            false,
+            true
+          );
+        }
       }
       if (this.texturesReady) {
         const bubbleX = Math.round(entity.sprite.x || entity.x);
@@ -1657,7 +2382,11 @@ export class LoftScene extends Phaser.Scene {
   }
 
   public getOnlineCount(): number {
-    return 1 + this.remotePlayers.size;
+    let realRemote = 0;
+    for (const id of this.remotePlayers.keys()) {
+      if (!id.startsWith('bot-')) realRemote++;
+    }
+    return 1 + realRemote;
   }
 
   public getStateSnapshot(): GameStateSnapshot {
@@ -1724,13 +2453,11 @@ export class LoftScene extends Phaser.Scene {
     }
     tiles.sort((a, b) => a.col + a.row - (b.col + b.row) || a.col - b.col);
 
-    // Keep the classic recessed doorway at (-1, DOOR_ROW) whenever its immediate doorway alcove is intact
-    const doorwayIntact =
-      this.floorTiles.has(tileKey(-1, DOOR_ROW)) &&
-      this.floorTiles.has(tileKey(0, DOOR_ROW)) &&
-      !this.floorTiles.has(tileKey(-1, DOOR_ROW - 1)) &&
-      !this.floorTiles.has(tileKey(-1, DOOR_ROW + 1)) &&
-      !this.floorTiles.has(tileKey(-2, DOOR_ROW));
+    // Use the explicit doorway tile so editing adjacent tiles never makes the doorway disappear
+    const activeDoor = this.getActiveDoorTile();
+    const doorRightNeighborExists = Boolean(
+      activeDoor && this.floorTiles.has(tileKey(activeDoor.col + 1, activeDoor.row))
+    );
 
     const baseFloor = parseHexColor(this.floorColor, PALETTE.floorFill);
     const floorGridCol = scaleHexColor(baseFloor, 0.92);
@@ -1754,8 +2481,16 @@ export class LoftScene extends Phaser.Scene {
       this.floorGfx.lineStyle(1, floorGridCol, 1);
       this.floorGfx.strokePath();
 
-      // Skip slab edges on the recessed doorway floor tile when the doorway wall frames it
-      if (doorwayIntact && col === -1 && row === DOOR_ROW) {
+      // Skip outer slab edges on the classic recessed doorway tile (-1, DOOR_ROW)
+      if (
+        activeDoor &&
+        col === activeDoor.col &&
+        row === activeDoor.row &&
+        doorRightNeighborExists &&
+        !this.floorTiles.has(tileKey(col, row + 1)) &&
+        !this.floorTiles.has(tileKey(col, row - 1)) &&
+        !this.floorTiles.has(tileKey(col - 1, row))
+      ) {
         continue;
       }
 
@@ -1814,15 +2549,29 @@ export class LoftScene extends Phaser.Scene {
     const rCapDy = -WALL_THICKNESS / 2;
     const lCapDx = -WALL_THICKNESS;
     const lCapDy = -WALL_THICKNESS / 2;
-    const doorOpeningH = 74;
+    const doorOpeningH = 82;
 
     for (const { col, row } of tiles) {
-      if (doorwayIntact && col === -1 && row === DOOR_ROW) {
+      const key = tileKey(col, row);
+      const isClassicDoorAlcove =
+        activeDoor &&
+        col === activeDoor.col &&
+        row === activeDoor.row &&
+        doorRightNeighborExists &&
+        !this.customWalls.addLeft.has(key) &&
+        !this.customWalls.addRight.has(key);
+
+      if (isClassicDoorAlcove) {
         continue;
       }
 
       const pts = tileDiamond(col, row, this.originX, this.originY);
-      const isDoorwayTile = doorwayIntact && col === 0 && row === DOOR_ROW;
+      const isDoorwayTile = Boolean(
+        activeDoor &&
+          (doorRightNeighborExists
+            ? col === activeDoor.col + 1 && row === activeDoor.row
+            : col === activeDoor.col && row === activeDoor.row)
+      );
 
       // Only place back-right wall on clean outer back perimeter (never as a floating pillar in front of room floor)
       let hasTileBehindInCol = false;
@@ -1832,7 +2581,7 @@ export class LoftScene extends Phaser.Scene {
           break;
         }
       }
-      const hasBackRight =
+      const autoBackRight =
         !this.floorTiles.has(tileKey(col, row - 1)) &&
         !hasTileBehindInCol &&
         !this.floorTiles.has(tileKey(col - 1, row - 2)) &&
@@ -1842,13 +2591,15 @@ export class LoftScene extends Phaser.Scene {
       // Only place back-left wall on clean outer back perimeter (never as a front-edge notch tab)
       let hasTileBehindInRow = false;
       for (const other of tiles) {
-        if (doorwayIntact && other.col === -1 && other.row === DOOR_ROW) continue;
+        if (activeDoor && doorRightNeighborExists && other.col === activeDoor.col && other.row === activeDoor.row) {
+          continue;
+        }
         if (other.row === row && other.col < col) {
           hasTileBehindInRow = true;
           break;
         }
       }
-      const hasBackLeft =
+      const autoBackLeft =
         isDoorwayTile ||
         (!this.floorTiles.has(tileKey(col - 1, row)) &&
           !hasTileBehindInRow &&
@@ -1856,9 +2607,15 @@ export class LoftScene extends Phaser.Scene {
           !this.floorTiles.has(tileKey(col - 2, row - 2)) &&
           !(this.floorTiles.has(tileKey(col - 1, row - 1)) && !this.floorTiles.has(tileKey(col, row + 1))));
 
+      const hasBackRight =
+        !this.customWalls.removeRight.has(key) && (this.customWalls.addRight.has(key) || autoBackRight);
+      const hasBackLeft =
+        !this.customWalls.removeLeft.has(key) && (this.customWalls.addLeft.has(key) || autoBackLeft);
+
       if (!hasBackRight && !hasBackLeft) continue;
 
-      const wallDepth = 1000 + (col + row) * 10 - 5;
+      // Keep outer back-perimeter walls strictly behind all walkable furni (500+) and avatars/furni (1000+)
+      const wallDepth = 100 + (col + row);
       const g = getWallLayer(wallDepth);
 
       // Back-right wall segment along top -> right edge (pts[0] -> pts[1])
@@ -1907,8 +2664,8 @@ export class LoftScene extends Phaser.Scene {
         const p3 = pts[3];
 
         if (isDoorwayTile) {
-          // Dark doorway recess behind the doorway floor tile (-1, DOOR_ROW)
-          const recessGfx = getWallLayer(1000 + (-1 + DOOR_ROW) * 10 - 5);
+          // Dark doorway recess strictly behind the floor tile (depth 10) and doorway avatar (depth 50)
+          const recessGfx = getWallLayer(5);
           recessGfx.fillStyle(PALETTE.doorDark, 1);
           recessGfx.beginPath();
           recessGfx.moveTo(p0[0], p0[1]);
@@ -1981,6 +2738,7 @@ export class LoftScene extends Phaser.Scene {
         g.lineBetween(p0[0], p0[1], p0[0], topY);
       }
     }
+    this.refreshDoorMarker();
   }
 
   private createLoftProps(): void {
@@ -2218,36 +2976,47 @@ export class LoftScene extends Phaser.Scene {
     this.updateCameraScroll(viewW, viewH);
   }
 
-  private updateCameraScroll(viewW = this.scale.width, viewH = this.scale.height): void {
+  public setCameraFollow(enabled: boolean): void {
+    this.cameraFollowEnabled = enabled;
+    if (enabled) {
+      this.cameraPanX = 0;
+      this.cameraPanY = 0;
+    }
+    this.updateCameraScroll();
+  }
+
+  public isCameraFollowEnabled(): boolean {
+    return this.cameraFollowEnabled;
+  }
+
+  private updateCameraScroll(viewW?: number, viewH?: number): void {
+    if (!this.cameras || !this.scale) return;
+    const w = viewW ?? this.scale.width;
+    const h = viewH ?? this.scale.height;
+    if (w <= 0 || h <= 0) return;
     const cam = this.cameras.main;
     if (!cam) return;
 
     const sidebarW =
-      this.screenState === 'playing' && viewW > 760 ? Math.min(this.sidebarInset, Math.max(0, viewW - 220)) : 0;
-    const effW = Math.max(1, viewW - sidebarW);
+      this.screenState === 'playing' && w > 760 ? Math.min(this.sidebarInset, Math.max(0, w - 220)) : 0;
     const sidebarOffset = sidebarW / 2;
 
     let baseX = this.roomCenterX;
-    if (effW < this.roomWorldW) {
-      const halfW = effW / 2;
-      baseX = Phaser.Math.Clamp(this.avatarX, this.roomMinX + halfW, this.roomMaxX - halfW);
-    }
-
     let baseY = this.roomCenterY + 12;
-    if (viewH < this.roomWorldH + 108) {
-      const halfH = viewH / 2;
-      baseY = Phaser.Math.Clamp(this.avatarY - 20, this.roomMinY + halfH - 44, this.roomMaxY - halfH + 64);
+    if (this.cameraFollowEnabled) {
+      baseX = Phaser.Math.Clamp(this.avatarX, this.roomMinX - 80, this.roomMaxX + 80);
+      baseY = Phaser.Math.Clamp(this.avatarY - 24, this.roomMinY - 80, this.roomMaxY + 80);
     }
 
-    const clampedX = Phaser.Math.Clamp(baseX + this.cameraPanX, this.roomMinX - 80, this.roomMaxX + 80);
-    const clampedY = Phaser.Math.Clamp(baseY + this.cameraPanY, this.roomMinY - 80, this.roomMaxY + 80);
+    const clampedX = Phaser.Math.Clamp(baseX + this.cameraPanX, this.roomMinX - 160, this.roomMaxX + 160);
+    const clampedY = Phaser.Math.Clamp(baseY + this.cameraPanY, this.roomMinY - 160, this.roomMaxY + 160);
     this.cameraPanX = clampedX - baseX;
     this.cameraPanY = clampedY - baseY;
 
     // Snap camera scroll to exact integer pixels to prevent subpixel shimmering
     cam.setScroll(
-      Math.round(clampedX - (viewW / 2 + sidebarOffset)),
-      Math.round(clampedY - viewH / 2)
+      Math.round(clampedX - (w / 2 + sidebarOffset)),
+      Math.round(clampedY - h / 2)
     );
 
     if (this.texturesReady) {
@@ -2277,7 +3046,7 @@ export class LoftScene extends Phaser.Scene {
         } else {
           this.realtimeHooks.onFurniPlace?.(this.furniDraft, iso.col, iso.row);
         }
-        this.audio?.playClick();
+        this.audio?.playFurniSound();
         this.cancelFurniPlacement();
       } else {
         this.realtimeHooks.onToast?.('Cannot place furni on that spot.');
@@ -2293,7 +3062,6 @@ export class LoftScene extends Phaser.Scene {
     if (hitPlayer !== null) {
       this.selectFurni(null);
       this.realtimeHooks.onSelectPlayer?.(hitPlayer);
-      this.audio?.playClick();
       return;
     }
 
@@ -2302,18 +3070,27 @@ export class LoftScene extends Phaser.Scene {
     const hitFurni = this.findFurniAtTile(iso.col, iso.row);
     if (hitFurni) {
       this.realtimeHooks.onSelectPlayer?.(null);
-      if (this.selectedFurniId === hitFurni.id) {
-        if (hitFurni.canSit || hitFurni.canLay) {
-          this.walkTo(hitFurni.col, hitFurni.row, true);
+      if (hitFurni.canStand) {
+        if (this.hasRights) {
+          this.selectFurni(hitFurni.id);
         } else {
-          this.realtimeHooks.onFurniState?.(hitFurni.id);
+          this.selectFurni(null);
         }
+        this.walkTo(iso.col, iso.row, true);
+        return;
+      }
+      if (hitFurni.canSit || hitFurni.canLay) {
+        this.selectFurni(hitFurni.id);
+        this.audio?.playFurniSound();
+        this.walkTo(iso.col, iso.row, true);
+        return;
+      }
+      if (this.selectedFurniId === hitFurni.id) {
+        this.realtimeHooks.onFurniState?.(hitFurni.id);
+        this.audio?.playFurniSound();
       } else {
         this.selectFurni(hitFurni.id);
-        if (!this.hasRights && (hitFurni.canSit || hitFurni.canLay)) {
-          this.walkTo(hitFurni.col, hitFurni.row, true);
-        }
-        this.audio?.playClick();
+        this.audio?.playFurniSound();
       }
       return;
     }
@@ -2343,11 +3120,52 @@ export class LoftScene extends Phaser.Scene {
     }
 
     if (this.buildMode) {
+      if (this.expandRectStart && this.expandRectEnd) {
+        this.drawFloorplanRectPreview(this.expandRectStart, this.expandRectEnd, this.expandRectAction);
+        return;
+      }
       const shiftHeld = Boolean((pointer.event as MouseEvent | PointerEvent | undefined)?.shiftKey);
+      const exists = this.floorTiles.has(tileKey(iso.col, iso.row));
+
+      if (this.floorplanTool === 'door') {
+        if (exists) {
+          this.hoveredTile = iso;
+          this.drawDoorHoverPreview(iso.col, iso.row);
+        } else if (this.hoveredTile !== null) {
+          this.hoveredTile = null;
+          this.hoverGfx.clear();
+        }
+        return;
+      }
+
+      if (this.floorplanTool === 'wall-left' || this.floorplanTool === 'wall-right') {
+        if (exists) {
+          this.hoveredTile = iso;
+          this.drawWallHoverPreview(
+            iso.col,
+            iso.row,
+            this.floorplanTool === 'wall-left' ? 'left' : 'right',
+            this.floorplanAction
+          );
+        } else if (this.hoveredTile !== null) {
+          this.hoveredTile = null;
+          this.hoverGfx.clear();
+        }
+        return;
+      }
+
       const canAdd = isExpandableTile(iso.col, iso.row, this.floorTiles);
       const canRemove = this.canRemoveTile(iso.col, iso.row);
 
-      if (canAdd) {
+      if (this.floorplanAction === 'delete' || (!shiftHeld && canRemove)) {
+        if (canRemove) {
+          this.hoveredTile = iso;
+          this.drawBuildHoverPreview(iso.col, iso.row, 'remove');
+        } else if (this.hoveredTile !== null) {
+          this.hoveredTile = null;
+          this.hoverGfx.clear();
+        }
+      } else if (canAdd) {
         const changed =
           !this.hoveredTile ||
           this.hoveredTile.col !== iso.col ||
@@ -2357,7 +3175,7 @@ export class LoftScene extends Phaser.Scene {
         this.drawBuildHoverPreview(iso.col, iso.row, 'add');
       } else if (canRemove) {
         this.hoveredTile = iso;
-        this.drawBuildHoverPreview(iso.col, iso.row, shiftHeld ? 'remove' : 'existing');
+        this.drawBuildHoverPreview(iso.col, iso.row, 'existing');
       } else if (this.hoveredTile !== null) {
         this.hoveredTile = null;
         this.hoverGfx.clear();
@@ -2430,6 +3248,124 @@ export class LoftScene extends Phaser.Scene {
       this.hoverGfx.lineTo(pts[3][0], pts[3][1]);
       this.hoverGfx.closePath();
       this.hoverGfx.strokePath();
+    }
+  }
+
+  private drawDoorHoverPreview(col: number, row: number): void {
+    this.hoverGfx.clear();
+    const pts = tileDiamond(col, row, this.originX, this.originY);
+    this.hoverGfx.fillStyle(0x38bdf8, 0.34);
+    this.hoverGfx.beginPath();
+    this.hoverGfx.moveTo(pts[0][0], pts[0][1]);
+    this.hoverGfx.lineTo(pts[1][0], pts[1][1]);
+    this.hoverGfx.lineTo(pts[2][0], pts[2][1]);
+    this.hoverGfx.lineTo(pts[3][0], pts[3][1]);
+    this.hoverGfx.closePath();
+    this.hoverGfx.fillPath();
+    this.hoverGfx.lineStyle(2, 0xbae6fd, 0.98);
+    this.hoverGfx.strokePath();
+  }
+
+  private drawWallHoverPreview(
+    col: number,
+    row: number,
+    side: 'left' | 'right',
+    action: FloorplanAction
+  ): void {
+    this.hoverGfx.clear();
+    const pts = tileDiamond(col, row, this.originX, this.originY);
+    const fill = action === 'add' ? PALETTE.buildAddFill : PALETTE.buildRemoveFill;
+    const stroke = action === 'add' ? PALETTE.buildAddStroke : PALETTE.buildRemoveStroke;
+    this.hoverGfx.fillStyle(fill, 0.16);
+    this.hoverGfx.beginPath();
+    this.hoverGfx.moveTo(pts[0][0], pts[0][1]);
+    this.hoverGfx.lineTo(pts[1][0], pts[1][1]);
+    this.hoverGfx.lineTo(pts[2][0], pts[2][1]);
+    this.hoverGfx.lineTo(pts[3][0], pts[3][1]);
+    this.hoverGfx.closePath();
+    this.hoverGfx.fillPath();
+
+    const pA = pts[0];
+    const pB = side === 'left' ? pts[3] : pts[1];
+    this.hoverGfx.lineStyle(4, stroke, 0.98);
+    this.hoverGfx.lineBetween(pA[0], pA[1], pB[0], pB[1]);
+    this.hoverGfx.fillStyle(fill, 0.28);
+    this.hoverGfx.beginPath();
+    this.hoverGfx.moveTo(pA[0], pA[1]);
+    this.hoverGfx.lineTo(pB[0], pB[1]);
+    this.hoverGfx.lineTo(pB[0], pB[1] - 42);
+    this.hoverGfx.lineTo(pA[0], pA[1] - 42);
+    this.hoverGfx.closePath();
+    this.hoverGfx.fillPath();
+    this.hoverGfx.lineStyle(2, stroke, 0.85);
+    this.hoverGfx.strokePath();
+  }
+
+  private drawFloorplanRectPreview(start: GridPos, end: GridPos, action: FloorplanAction): void {
+    this.hoverGfx.clear();
+    const s = this.clampExpandPos(start);
+    const e = this.clampExpandPos(end);
+    const minCol = Math.min(s.col, e.col);
+    const maxCol = Math.max(s.col, e.col);
+    const minRow = Math.min(s.row, e.row);
+    const maxRow = Math.max(s.row, e.row);
+
+    const fill = action === 'add' ? PALETTE.buildAddFill : PALETTE.buildRemoveFill;
+    const stroke = action === 'add' ? PALETTE.buildAddStroke : PALETTE.buildRemoveStroke;
+
+    for (let c = minCol; c <= maxCol; c++) {
+      for (let r = minRow; r <= maxRow; r++) {
+        const pts = tileDiamond(c, r, this.originX, this.originY);
+        const alreadyExists = this.floorTiles.has(tileKey(c, r));
+        if (this.floorplanTool === 'wall-left' || this.floorplanTool === 'wall-right') {
+          if (!alreadyExists) continue;
+          const pA = pts[0];
+          const pB = this.floorplanTool === 'wall-left' ? pts[3] : pts[1];
+          this.hoverGfx.lineStyle(4, stroke, 0.95);
+          this.hoverGfx.lineBetween(pA[0], pA[1], pB[0], pB[1]);
+          this.hoverGfx.fillStyle(fill, 0.22);
+          this.hoverGfx.beginPath();
+          this.hoverGfx.moveTo(pA[0], pA[1]);
+          this.hoverGfx.lineTo(pB[0], pB[1]);
+          this.hoverGfx.lineTo(pB[0], pB[1] - 32);
+          this.hoverGfx.lineTo(pA[0], pA[1] - 32);
+          this.hoverGfx.closePath();
+          this.hoverGfx.fillPath();
+        } else if (action === 'delete') {
+          if (!alreadyExists) continue;
+          const removable = this.canRemoveTile(c, r);
+          this.hoverGfx.fillStyle(removable ? PALETTE.buildRemoveFill : 0x6b7280, removable ? 0.36 : 0.22);
+          this.hoverGfx.beginPath();
+          this.hoverGfx.moveTo(pts[0][0], pts[0][1]);
+          this.hoverGfx.lineTo(pts[1][0], pts[1][1]);
+          this.hoverGfx.lineTo(pts[2][0], pts[2][1]);
+          this.hoverGfx.lineTo(pts[3][0], pts[3][1]);
+          this.hoverGfx.closePath();
+          this.hoverGfx.fillPath();
+          this.hoverGfx.lineStyle(1.5, removable ? PALETTE.buildRemoveStroke : 0x9ca3af, 0.9);
+          this.hoverGfx.strokePath();
+        } else if (alreadyExists) {
+          this.hoverGfx.lineStyle(1, 0xffffff, 0.35);
+          this.hoverGfx.beginPath();
+          this.hoverGfx.moveTo(pts[0][0], pts[0][1]);
+          this.hoverGfx.lineTo(pts[1][0], pts[1][1]);
+          this.hoverGfx.lineTo(pts[2][0], pts[2][1]);
+          this.hoverGfx.lineTo(pts[3][0], pts[3][1]);
+          this.hoverGfx.closePath();
+          this.hoverGfx.strokePath();
+        } else {
+          this.hoverGfx.fillStyle(PALETTE.buildAddFill, 0.32);
+          this.hoverGfx.beginPath();
+          this.hoverGfx.moveTo(pts[0][0], pts[0][1]);
+          this.hoverGfx.lineTo(pts[1][0], pts[1][1]);
+          this.hoverGfx.lineTo(pts[2][0], pts[2][1]);
+          this.hoverGfx.lineTo(pts[3][0], pts[3][1]);
+          this.hoverGfx.closePath();
+          this.hoverGfx.fillPath();
+          this.hoverGfx.lineStyle(1.5, PALETTE.buildAddStroke, 0.9);
+          this.hoverGfx.strokePath();
+        }
+      }
     }
   }
 
@@ -2512,6 +3448,9 @@ export class LoftScene extends Phaser.Scene {
   private updateAvatarMovement(dt: number): void {
     // Tiles per second
     const baseSpeed = 3.2;
+    if (this.talkTimer > 0) {
+      this.talkTimer = Math.max(0, this.talkTimer - dt);
+    }
 
     if (!this.segmentTarget && this.path.length > 0) {
       this.segmentStart = {
@@ -2589,17 +3528,32 @@ export class LoftScene extends Phaser.Scene {
         this.danceTimer += dt;
       }
       // Auto sit/lay if standing on a seat or bed
-      const curKey = tileKey(Math.round(this.avatarCol), Math.round(this.avatarRow));
+      const curCol = Math.round(this.avatarCol);
+      const curRow = Math.round(this.avatarRow);
+      const curKey = tileKey(curCol, curRow);
       for (const pf of this.placedFurni.values()) {
         const f = pf.data;
         if (this.getFurniFootprint(f.col, f.row, f.xdim, f.ydim, f.dir).includes(curKey)) {
-          if (f.canLay && this.avatarAction !== 'lay') {
-            this.avatarFacing = (f.dir as FacingDir) ?? 0;
-            this.setLocalAction('lay', true);
+          const seatFacing = this.furniDirToFacing(f.dir);
+          if (f.canLay && (this.avatarAction !== 'lay' || this.avatarFacing !== seatFacing)) {
+            const facingChanged = this.avatarFacing !== seatFacing;
+            this.setFacing(seatFacing);
+            if (facingChanged) {
+              this.realtimeHooks.onMove?.(curCol, curRow, seatFacing);
+            }
+            if (this.avatarAction !== 'lay') {
+              this.setLocalAction('lay', false);
+            }
             break;
-          } else if (f.canSit && this.avatarAction !== 'sit') {
-            this.avatarFacing = (f.dir as FacingDir) ?? 0;
-            this.setLocalAction('sit', true);
+          } else if (f.canSit && (this.avatarAction !== 'sit' || this.avatarFacing !== seatFacing)) {
+            const facingChanged = this.avatarFacing !== seatFacing;
+            this.setFacing(seatFacing);
+            if (facingChanged) {
+              this.realtimeHooks.onMove?.(curCol, curRow, seatFacing);
+            }
+            if (this.avatarAction !== 'sit') {
+              this.setLocalAction('sit', false);
+            }
             break;
           }
         }
@@ -2655,6 +3609,11 @@ export class LoftScene extends Phaser.Scene {
     return cycle >= 3.22;
   }
 
+  private isTalkMouthOpen(talkTimer: number): boolean {
+    if (talkTimer <= 0) return false;
+    return Math.floor(talkTimer / 0.18) % 2 === 1;
+  }
+
   private getSeatOrFloorPoseOffset(
     col: number,
     row: number,
@@ -2680,7 +3639,9 @@ export class LoftScene extends Phaser.Scene {
     }
     if (poseAction === 'sit') {
       if (onSeat) {
-        return -Math.round(Math.max(0, furniHeight - 1) * 14);
+        // Habbo action=sit sprites already include ~11px of seat elevation in their bottom margin;
+        // only lift extra for taller seats above standard chair height (1.0), e.g. bar stools (1.5 -> -6px).
+        return -Math.round(Math.max(0, furniHeight - 1) * 12);
       }
       // On bare floor: Habbo action=sit renders seated at chair elevation (~10px up), so lower it onto the floor shadow
       return isHabbo ? 10 : 5;
@@ -2689,6 +3650,26 @@ export class LoftScene extends Phaser.Scene {
       return -Math.round(Math.max(0.5, furniHeight) * 10);
     }
     return isHabbo ? 0 : 9;
+  }
+
+  private getWalkableFurniElevation(col: number, row: number): number {
+    const key = tileKey(Math.round(col), Math.round(row));
+    let maxHeight = 0;
+    for (const pf of this.placedFurni.values()) {
+      const f = pf.data;
+      if (!f.canStand || f.canSit || f.canLay) continue;
+      if (this.getFurniFootprint(f.col, f.row, f.xdim, f.ydim, f.dir).includes(key)) {
+        const meta = this.furniInfoCache.get(`${f.classname}@${f.revision}`);
+        const h =
+          meta?.item && typeof meta.item.height === 'number' && Number.isFinite(meta.item.height)
+            ? Math.max(0, meta.item.height)
+            : typeof f.height === 'number' && Number.isFinite(f.height)
+              ? Math.max(0, f.height)
+              : 0;
+        if (h > maxHeight) maxHeight = h;
+      }
+    }
+    return maxHeight > 0 ? Math.round(maxHeight * 32) : 0;
   }
 
   private getFallbackActionMotion(
@@ -2751,13 +3732,16 @@ export class LoftScene extends Phaser.Scene {
     danceTimer: number,
     actionAnimTimer: number,
     col: number,
-    row: number
+    row: number,
+    talkTimer = 0
   ): { primaryKey: string; fallbackKey: string; dx: number; dy: number } {
     const idleKey = getHabboTextureKey(look, facing, false);
+    const talking = this.isTalkMouthOpen(talkTimer);
     if (isMoving) {
+      const walkBase = getHabboTextureKey(look, facing, true, walkFrame);
       return {
-        primaryKey: getHabboTextureKey(look, facing, true, walkFrame),
-        fallbackKey: idleKey,
+        primaryKey: getHabboTextureKey(look, facing, true, walkFrame, '', 0, 0, false, talking),
+        fallbackKey: this.textures.exists(walkBase) ? walkBase : idleKey,
         dx: 0,
         dy: 0,
       };
@@ -2777,20 +3761,21 @@ export class LoftScene extends Phaser.Scene {
 
     if (action === 'wav') {
       const wavFrame = Math.floor(actionAnimTimer / 0.18) % 2;
-      const wavKey = getHabboTextureKey(look, facing, false, 0, 'wav', wavFrame);
+      const wavBaseKey = getHabboTextureKey(look, facing, false, 0, 'wav', wavFrame);
+      const wavKey = getHabboTextureKey(look, facing, false, 0, 'wav', wavFrame, 0, false, talking);
       const wav0Key = getHabboTextureKey(look, facing, false, 0, 'wav', 0);
       return {
         primaryKey: wavKey,
-        fallbackKey: this.textures.exists(wav0Key) ? wav0Key : idleKey,
+        fallbackKey: this.textures.exists(wavBaseKey) ? wavBaseKey : this.textures.exists(wav0Key) ? wav0Key : idleKey,
         dx: 0,
         dy: 0,
       };
     }
 
     if (action === 'sit' || action === 'lay') {
-      const blink = this.isBlinkFrame(actionAnimTimer);
-      const poseKey = getHabboTextureKey(look, facing, false, 0, action, 0, 0, blink);
-      const basePoseKey = getHabboTextureKey(look, facing, false, 0, action, 0, 0, false);
+      const blink = action === 'lay' || talking ? false : this.isBlinkFrame(actionAnimTimer);
+      const poseKey = getHabboTextureKey(look, facing, false, 0, action, 0, 0, blink, action !== 'lay' && talking);
+      const basePoseKey = getHabboTextureKey(look, facing, false, 0, action, 0, 0, false, false);
       const poseOffset = this.getSeatOrFloorPoseOffset(col, row, action, true);
       return {
         primaryKey: poseKey,
@@ -2800,9 +3785,9 @@ export class LoftScene extends Phaser.Scene {
       };
     }
 
-    const blink = this.isBlinkFrame(actionAnimTimer);
+    const blink = talking ? false : this.isBlinkFrame(actionAnimTimer);
     return {
-      primaryKey: getHabboTextureKey(look, facing, false, 0, '', 0, 0, blink),
+      primaryKey: getHabboTextureKey(look, facing, false, 0, '', 0, 0, blink, talking),
       fallbackKey: idleKey,
       dx: 0,
       dy: 0,
@@ -2823,16 +3808,66 @@ export class LoftScene extends Phaser.Scene {
         this.danceTimer,
         this.actionAnimTimer,
         this.avatarCol,
-        this.avatarRow
+        this.avatarRow,
+        this.talkTimer
       );
+      const walkElev = this.getWalkableFurniElevation(this.avatarCol, this.avatarRow);
       const worldX = Math.round(this.avatarX) + dx;
-      const worldY = Math.round(this.avatarY + 11) + dy;
+      const worldY = Math.round(this.avatarY + 11) + dy - walkElev;
 
       const activeKey = this.textures.exists(primaryKey)
         ? primaryKey
         : this.textures.exists(fallbackKey)
           ? fallbackKey
           : null;
+
+      // Immediately prioritize loading any missing frame for the direction/pose/talk state currently on screen
+      const talkingNow = this.isTalkMouthOpen(this.talkTimer);
+      const isPose = !isMoving && (this.avatarAction === 'sit' || this.avatarAction === 'lay');
+      const isSimpleState = isMoving || isPose || !isHabboDanceAction(this.avatarAction);
+      if (isSimpleState && !this.textures.exists(primaryKey) && !this.onDemandHabboKeys.has(primaryKey)) {
+        this.onDemandHabboKeys.add(primaryKey);
+        const curFacing = this.avatarFacing;
+        const curMoving = isMoving;
+        const curWalkFrame = this.walkFrame;
+        const curAction = this.avatarAction;
+        const poseAction: 'sit' | 'lay' | 'wav' | '' = !curMoving && (curAction === 'sit' || curAction === 'lay' || curAction === 'wav') ? curAction : '';
+        const actionFrame = poseAction === 'wav' ? Math.floor(this.actionAnimTimer / 0.18) % 2 : 0;
+        const blinkNow =
+          !curMoving &&
+          !talkingNow &&
+          curAction !== 'lay' &&
+          curAction !== 'wav' &&
+          (curAction === 'sit' || !isHabboDanceAction(curAction)) &&
+          this.isBlinkFrame(this.actionAnimTimer);
+        void ensureHabboSingleSprite(
+          this,
+          localLook,
+          curFacing,
+          curMoving,
+          curWalkFrame,
+          poseAction,
+          actionFrame,
+          0,
+          blinkNow,
+          talkingNow && curAction !== 'lay'
+        ).finally(() => {
+          this.onDemandHabboKeys.delete(primaryKey);
+          if (this.avatarSprite && this.habboFigure === (localLook.figure ?? '') && this.habboUsername === (localLook.username ?? '')) {
+            this.syncAvatarVisual(this.segmentTarget !== null || this.path.length > 0);
+          }
+        });
+      }
+      if (activeKey === null && !this.textures.exists(fallbackKey) && !this.onDemandHabboKeys.has(fallbackKey)) {
+        this.onDemandHabboKeys.add(fallbackKey);
+        const curFacing = this.avatarFacing;
+        void ensureHabboSingleSprite(this, localLook, curFacing, false, 0, '', 0, 0, false).finally(() => {
+          this.onDemandHabboKeys.delete(fallbackKey);
+          if (this.avatarSprite && this.habboFigure === (localLook.figure ?? '') && this.habboUsername === (localLook.username ?? '')) {
+            this.syncAvatarVisual(this.segmentTarget !== null || this.path.length > 0);
+          }
+        });
+      }
 
       if (activeKey) {
         if (this.habboDomImg) {
@@ -2873,7 +3908,10 @@ export class LoftScene extends Phaser.Scene {
       }
 
       if (this.avatarShadow) {
-        this.avatarShadow.setPosition(Math.round(this.avatarX + dx * 0.5), Math.round(this.avatarY + 2));
+        this.avatarShadow.setPosition(
+          Math.round(this.avatarX + dx * 0.5),
+          Math.round(this.avatarY + 2 - walkElev)
+        );
         this.avatarShadow.setVisible(true);
       }
       const topOffset = this.getAvatarTopOffset(this.avatarSprite, this.habboDomImg);
@@ -2885,7 +3923,7 @@ export class LoftScene extends Phaser.Scene {
       }
 
       this.updateAvatarDepth();
-      if (isMoving && (this.scale.width < this.roomWorldW || this.scale.height < this.roomWorldH + 108)) {
+      if (this.cameraFollowEnabled && isMoving) {
         this.updateCameraScroll();
       }
       return;
@@ -2913,8 +3951,9 @@ export class LoftScene extends Phaser.Scene {
       ? this.getSeatOrFloorPoseOffset(this.avatarCol, this.avatarRow, this.avatarAction, false)
       : 0;
 
+    const walkElev = this.getWalkableFurniElevation(this.avatarCol, this.avatarRow);
     const finalX = Math.round(this.avatarX) + motion.dx;
-    const finalY = Math.round(this.avatarY + 11) + stepLift + poseOffset + motion.dy;
+    const finalY = Math.round(this.avatarY + 11) + stepLift + poseOffset + motion.dy - walkElev;
     this.avatarSprite.setTexture(texKey);
     this.avatarSprite.setScale(1);
     this.avatarSprite.setOrigin(0.5, 1);
@@ -2923,7 +3962,7 @@ export class LoftScene extends Phaser.Scene {
     if (this.avatarShadow) {
       this.avatarShadow.setPosition(
         Math.round(this.avatarX + motion.dx * 0.5),
-        Math.round(this.avatarY + 2)
+        Math.round(this.avatarY + 2 - walkElev)
       );
       this.avatarShadow.setVisible(true);
     }
@@ -2936,7 +3975,7 @@ export class LoftScene extends Phaser.Scene {
     }
 
     this.updateAvatarDepth();
-    if (isMoving && (this.scale.width < this.roomWorldW || this.scale.height < this.roomWorldH + 108)) {
+    if (this.cameraFollowEnabled && isMoving) {
       this.updateCameraScroll();
     }
   }
@@ -3016,6 +4055,9 @@ export class LoftScene extends Phaser.Scene {
       entity.y = pos.y;
 
       const isMoving = entity.segmentTarget !== null || entity.path.length > 0;
+      if (entity.talkTimer > 0) {
+        entity.talkTimer = Math.max(0, entity.talkTimer - dt);
+      }
       if (!isMoving) {
         entity.walkFrame = 0;
         entity.walkAnimTimer = 0;
@@ -3047,6 +4089,7 @@ export class LoftScene extends Phaser.Scene {
     const isHabbo = hasHabboLook(look);
     let shadowDx = 0;
 
+    const walkElev = this.getWalkableFurniElevation(entity.col, entity.row);
     if (isHabbo) {
       const { primaryKey, fallbackKey, dx, dy } = this.resolveHabboFrameAndOffset(
         look,
@@ -3057,11 +4100,12 @@ export class LoftScene extends Phaser.Scene {
         entity.danceTimer,
         entity.actionAnimTimer,
         entity.col,
-        entity.row
+        entity.row,
+        entity.talkTimer
       );
       shadowDx = dx;
       const worldX = Math.round(entity.x) + dx;
-      const worldY = Math.round(entity.y + 11) + dy;
+      const worldY = Math.round(entity.y + 11) + dy - walkElev;
 
       const activeKey = this.textures.exists(primaryKey)
         ? primaryKey
@@ -3136,14 +4180,17 @@ export class LoftScene extends Phaser.Scene {
       entity.sprite.setOrigin(0.5, 1);
       entity.sprite.setPosition(
         Math.round(entity.x) + motion.dx,
-        Math.round(entity.y + 11) + stepLift + poseOffset + motion.dy
+        Math.round(entity.y + 11) + stepLift + poseOffset + motion.dy - walkElev
       );
     }
 
-    const depth = 1000 + (entity.col + entity.row) * 10 + 2;
+    const depth = this.getAvatarDepth(entity.col, entity.row);
     entity.sprite.setDepth(depth);
     entity.shadow.setDepth(depth - 3);
-    entity.shadow.setPosition(Math.round(entity.x + shadowDx * 0.5), Math.round(entity.y + 2));
+    entity.shadow.setPosition(
+      Math.round(entity.x + shadowDx * 0.5),
+      Math.round(entity.y + 2 - walkElev)
+    );
     const topOffset = this.getAvatarTopOffset(entity.sprite, entity.domImg);
     const anchorTopY = Math.round(entity.sprite.y - topOffset);
     this.positionNameTooltip(
@@ -3156,8 +4203,54 @@ export class LoftScene extends Phaser.Scene {
     }
   }
 
+  private getAvatarDepth(col: number, row: number): number {
+    // Frame avatars inside the doorway alcove behind the wall lintel and jambs (wall depth 100+)
+    // while staying in front of the doorway black recess (depth 5) and floor tile (depth 10).
+    const activeDoor = this.getActiveDoorTile();
+    if (
+      activeDoor &&
+      this.floorTiles.has(tileKey(activeDoor.col + 1, activeDoor.row)) &&
+      col < activeDoor.col + 0.75 &&
+      col > activeDoor.col - 0.75 &&
+      Math.abs(row - activeDoor.row) < 0.75
+    ) {
+      return 50;
+    }
+
+    // Sort avatars inside any chair/sofa footprint into their exact Habbo tile slot depth:
+    // behind band (slot*10 + 0) sits under the avatar (slot*10 + 2); front band (slot*10 + 5) sits over.
+    const c = Math.round(col);
+    const r = Math.round(row);
+    const cellKey = tileKey(c, r);
+    for (const pf of this.placedFurni.values()) {
+      if (!pf.data.canSit || !pf.extraBandSprites || pf.extraBandSprites.length === 0) continue;
+      const fp = this.getFurniFootprint(
+        pf.data.col,
+        pf.data.row,
+        pf.data.xdim,
+        pf.data.ydim,
+        pf.data.dir
+      );
+      if (fp.includes(cellKey)) {
+        const seatSlot = Math.max(0, (c - pf.data.col) + (r - pf.data.row));
+        return 1000 + (pf.data.col + pf.data.row) * 10 + seatSlot * 10 + 2;
+      }
+    }
+
+    return 1000 + (col + row) * 10 + 2;
+  }
+
+  private refreshAllAvatarDepths(): void {
+    this.updateAvatarDepth();
+    for (const rp of this.remotePlayers.values()) {
+      const depth = this.getAvatarDepth(rp.col, rp.row);
+      rp.sprite.setDepth(depth);
+      rp.shadow.setDepth(depth - 3);
+    }
+  }
+
   private updateAvatarDepth(): void {
-    const depth = 1000 + (this.avatarCol + this.avatarRow) * 10 + 2;
+    const depth = this.getAvatarDepth(this.avatarCol, this.avatarRow);
     this.avatarSprite.setDepth(depth);
     this.avatarShadow?.setDepth(depth - 3);
   }
@@ -3194,7 +4287,12 @@ export class LoftScene extends Phaser.Scene {
     const dotsEl = this.typingBubble.querySelector('.habbo-typing-dots');
     if (dotsEl) dotsEl.textContent = '.'.repeat(dotCount);
 
-    this.positionTypingBubble(this.typingBubble, Math.round(this.avatarX + 12), Math.round(this.avatarY - 78));
+    const elev = this.getWalkableFurniElevation(this.avatarCol, this.avatarRow);
+    this.positionTypingBubble(
+      this.typingBubble,
+      Math.round(this.avatarX + 12),
+      Math.round(this.avatarY - 78 - elev)
+    );
   }
 
   private updateSpeechBubbles(dt: number): void {

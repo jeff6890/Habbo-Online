@@ -1,5 +1,5 @@
 import { apiFetch } from './api';
-import type { NavigatorRoom, RoomInitPayload, RoomRightEntry } from './types';
+import type { NavigatorRoom } from './types';
 
 export interface NavigatorOptions {
   modal: HTMLDivElement;
@@ -9,7 +9,6 @@ export interface NavigatorOptions {
     all: HTMLButtonElement;
     mine: HTMLButtonElement;
     create: HTMLButtonElement;
-    settings: HTMLButtonElement;
   };
   listPane: HTMLDivElement;
   searchInput: HTMLInputElement;
@@ -22,18 +21,6 @@ export interface NavigatorOptions {
   createAccessSelect: HTMLSelectElement;
   createSizeSelect: HTMLSelectElement;
   createStatusEl: HTMLDivElement;
-  settingsPane: HTMLDivElement;
-  settingsForm: HTMLFormElement;
-  settingsNameInput: HTMLInputElement;
-  settingsDescInput: HTMLInputElement;
-  settingsAccessSelect: HTMLSelectElement;
-  settingsMaxSelect: HTMLSelectElement;
-  settingsWallColor: HTMLInputElement;
-  settingsFloorColor: HTMLInputElement;
-  settingsStatusEl: HTMLDivElement;
-  rightsGrantInput: HTMLInputElement;
-  rightsGrantBtn: HTMLButtonElement;
-  rightsListEl: HTMLDivElement;
   isSignedIn: () => boolean;
   getCurrentRoomId: () => string;
   onEnterRoom: (roomId: string) => void;
@@ -42,23 +29,11 @@ export interface NavigatorOptions {
   onClickSfx: () => void;
 }
 
-type NavTab = 'active' | 'all' | 'mine' | 'create' | 'settings';
+type NavTab = 'active' | 'all' | 'mine' | 'create';
 
 export class NavigatorController {
   private opts: NavigatorOptions;
   private currentTab: NavTab = 'active';
-  private roomMeta: Pick<
-    RoomInitPayload,
-    | 'roomId'
-    | 'roomName'
-    | 'roomDescription'
-    | 'isOwner'
-    | 'wallColor'
-    | 'floorColor'
-    | 'accessMode'
-    | 'maxUsers'
-    | 'rightsList'
-  > | null = null;
 
   constructor(opts: NavigatorOptions) {
     this.opts = opts;
@@ -76,7 +51,6 @@ export class NavigatorController {
       ['all', this.opts.tabs.all],
       ['mine', this.opts.tabs.mine],
       ['create', this.opts.tabs.create],
-      ['settings', this.opts.tabs.settings],
     ];
     for (const [tab, btn] of tabMap) {
       btn.addEventListener('click', () => {
@@ -138,55 +112,6 @@ export class NavigatorController {
         this.opts.createStatusEl.className = 'habbo-status err';
       }
     });
-
-    this.opts.settingsForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      this.opts.onClickSfx();
-      if (!this.roomMeta || !this.roomMeta.isOwner) return;
-
-      this.opts.settingsStatusEl.textContent = 'Saving...';
-      this.opts.settingsStatusEl.className = 'habbo-status';
-      try {
-        await apiFetch(`/api/rooms/${encodeURIComponent(this.roomMeta.roomId)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            name: this.opts.settingsNameInput.value.trim(),
-            description: this.opts.settingsDescInput.value.trim(),
-            accessMode: this.opts.settingsAccessSelect.value === 'locked' ? 'locked' : 'open',
-            maxUsers: Number(this.opts.settingsMaxSelect.value || 25),
-            wallColor: this.opts.settingsWallColor.value,
-            floorColor: this.opts.settingsFloorColor.value,
-          }),
-        });
-        this.opts.settingsStatusEl.textContent = 'Room settings updated!';
-        this.opts.settingsStatusEl.className = 'habbo-status ok';
-      } catch (err) {
-        this.opts.settingsStatusEl.textContent =
-          err instanceof Error ? err.message : 'Failed to update settings';
-        this.opts.settingsStatusEl.className = 'habbo-status err';
-      }
-    });
-
-    this.opts.rightsGrantBtn.addEventListener('click', async () => {
-      this.opts.onClickSfx();
-      if (!this.roomMeta || !this.roomMeta.isOwner) return;
-      const username = this.opts.rightsGrantInput.value.trim();
-      if (!username) return;
-      try {
-        const res = await apiFetch<{ rightsList: RoomRightEntry[] }>(
-          `/api/rooms/${encodeURIComponent(this.roomMeta.roomId)}/rights`,
-          {
-            method: 'POST',
-            body: JSON.stringify({ username }),
-          }
-        );
-        this.opts.rightsGrantInput.value = '';
-        this.updateRightsList(res.rightsList);
-        this.opts.onToast(`Gave room rights to ${username}`);
-      } catch (err) {
-        this.opts.onToast(err instanceof Error ? err.message : 'Could not grant rights');
-      }
-    });
   }
 
   public isOpen(): boolean {
@@ -202,121 +127,19 @@ export class NavigatorController {
     this.opts.modal.classList.remove('open');
   }
 
-  public syncRoomState(payload: RoomInitPayload): void {
-    this.roomMeta = {
-      roomId: payload.roomId,
-      roomName: payload.roomName,
-      roomDescription: payload.roomDescription,
-      isOwner: payload.isOwner,
-      wallColor: payload.wallColor,
-      floorColor: payload.floorColor,
-      accessMode: payload.accessMode,
-      maxUsers: payload.maxUsers,
-      rightsList: payload.rightsList,
-    };
-    this.opts.tabs.settings.style.display = payload.isOwner ? '' : 'none';
-    if (!payload.isOwner && this.currentTab === 'settings') {
-      void this.switchTab('active');
-    } else if (this.currentTab === 'settings') {
-      this.populateSettingsForm();
-    }
-  }
-
-  public syncSettingsUpdate(patch: {
-    name: string;
-    description: string;
-    wallColor: string;
-    floorColor: string;
-    accessMode: 'open' | 'locked';
-    maxUsers: number;
-  }): void {
-    if (!this.roomMeta) return;
-    this.roomMeta.roomName = patch.name;
-    this.roomMeta.roomDescription = patch.description;
-    this.roomMeta.wallColor = patch.wallColor;
-    this.roomMeta.floorColor = patch.floorColor;
-    this.roomMeta.accessMode = patch.accessMode;
-    this.roomMeta.maxUsers = patch.maxUsers;
-    if (this.currentTab === 'settings') {
-      this.populateSettingsForm();
-    }
-  }
-
-  public updateRightsList(rightsList: RoomRightEntry[]): void {
-    if (this.roomMeta) {
-      this.roomMeta.rightsList = rightsList;
-    }
-    this.renderRightsList();
-  }
-
   private async switchTab(tab: NavTab): Promise<void> {
     this.currentTab = tab;
     this.opts.tabs.active.classList.toggle('active', tab === 'active');
     this.opts.tabs.all.classList.toggle('active', tab === 'all');
     this.opts.tabs.mine.classList.toggle('active', tab === 'mine');
     this.opts.tabs.create.classList.toggle('active', tab === 'create');
-    this.opts.tabs.settings.classList.toggle('active', tab === 'settings');
 
     const isList = tab === 'active' || tab === 'all' || tab === 'mine';
     this.opts.listPane.style.display = isList ? 'flex' : 'none';
     this.opts.createPane.style.display = tab === 'create' ? 'flex' : 'none';
-    this.opts.settingsPane.style.display = tab === 'settings' ? 'flex' : 'none';
 
     if (isList) {
       await this.loadRooms();
-    } else if (tab === 'settings') {
-      this.populateSettingsForm();
-    }
-  }
-
-  private populateSettingsForm(): void {
-    if (!this.roomMeta) return;
-    this.opts.settingsNameInput.value = this.roomMeta.roomName;
-    this.opts.settingsDescInput.value = this.roomMeta.roomDescription;
-    this.opts.settingsAccessSelect.value = this.roomMeta.accessMode;
-    this.opts.settingsMaxSelect.value = String(this.roomMeta.maxUsers);
-    this.opts.settingsWallColor.value = this.roomMeta.wallColor;
-    this.opts.settingsFloorColor.value = this.roomMeta.floorColor;
-    this.opts.settingsStatusEl.textContent = '';
-    this.renderRightsList();
-  }
-
-  private renderRightsList(): void {
-    const el = this.opts.rightsListEl;
-    el.innerHTML = '';
-    const list = this.roomMeta?.rightsList ?? [];
-    if (list.length === 0) {
-      el.innerHTML = '<div class="history-empty">No other users currently have rights in this room.</div>';
-      return;
-    }
-    for (const r of list) {
-      const row = document.createElement('div');
-      row.className = 'rights-row';
-
-      const name = document.createElement('span');
-      name.className = 'case-text';
-      name.textContent = r.username;
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'customize-close';
-      btn.textContent = 'Revoke';
-      btn.addEventListener('click', async () => {
-        if (!this.roomMeta) return;
-        this.opts.onClickSfx();
-        try {
-          const res = await apiFetch<{ rightsList: RoomRightEntry[] }>(
-            `/api/rooms/${encodeURIComponent(this.roomMeta.roomId)}/rights/${encodeURIComponent(r.accountId)}`,
-            { method: 'DELETE' }
-          );
-          this.updateRightsList(res.rightsList);
-        } catch (err) {
-          this.opts.onToast(err instanceof Error ? err.message : 'Could not revoke rights');
-        }
-      });
-
-      row.append(name, btn);
-      el.appendChild(row);
     }
   }
 
@@ -356,7 +179,7 @@ export class NavigatorController {
 
         const metaRow = document.createElement('div');
         metaRow.className = 'nav-room-meta case-text';
-        metaRow.textContent = `Owner: ${room.ownerUsername}${room.description ? ` — ${room.description}` : ''}`;
+        metaRow.textContent = `[${room.category || 'Chat'}] Owner: ${room.ownerUsername}${room.description ? ` — ${room.description}` : ''}`;
 
         info.append(titleRow, metaRow);
 

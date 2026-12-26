@@ -13,7 +13,10 @@ export interface FurniCatalogOptions {
   sortSelect: HTMLSelectElement;
   gridEl: HTMLDivElement;
   footerInfoEl: HTMLDivElement;
-  loadMoreBtn: HTMLButtonElement;
+  pagerEl: HTMLDivElement;
+  prevBtn: HTMLButtonElement;
+  pageInfoEl: HTMLSpanElement;
+  nextBtn: HTMLButtonElement;
   isSignedIn: () => boolean;
   onRequireAuth: (message: string) => void;
   onStartPlacement: (draft: FurniPlacementDraft) => void;
@@ -39,11 +42,10 @@ export class FurniCatalogController {
   private catalogItems: FurniCatalogItem[] = [];
   private inventoryItems: InventoryFurniItem[] = [];
   private total = 0;
-  private offset = 0;
-  private hasMore = false;
+  private currentPage = 1;
   private loading = false;
   private searchTimer: number | null = null;
-  private readonly pageSize = 48;
+  private readonly pageSize = 24;
 
   constructor(opts: FurniCatalogOptions) {
     this.opts = opts;
@@ -90,9 +92,17 @@ export class FurniCatalogController {
       void this.loadCatalog(true);
     });
 
-    this.opts.loadMoreBtn.addEventListener('click', () => {
+    this.opts.prevBtn.addEventListener('click', () => {
+      if (this.loading || this.currentPage <= 1) return;
       this.opts.onClickSfx();
-      void this.loadCatalog(false);
+      void this.loadCatalog(this.currentPage - 1);
+    });
+
+    this.opts.nextBtn.addEventListener('click', () => {
+      const totalPages = Math.max(1, Math.ceil(this.total / this.pageSize));
+      if (this.loading || this.currentPage >= totalPages) return;
+      this.opts.onClickSfx();
+      void this.loadCatalog(this.currentPage + 1);
     });
   }
 
@@ -137,7 +147,7 @@ export class FurniCatalogController {
 
     if (tab === 'catalog') {
       if (this.catalogItems.length === 0) {
-        await this.loadCatalog(true);
+        await this.loadCatalog(1);
       } else {
         this.renderCatalog();
       }
@@ -147,38 +157,35 @@ export class FurniCatalogController {
     }
   }
 
-  private async loadCatalog(reset: boolean): Promise<void> {
+  private async loadCatalog(pageOrReset: number | boolean): Promise<void> {
     if (this.loading) return;
     this.loading = true;
-    if (reset) {
-      this.offset = 0;
-      this.catalogItems = [];
-      this.opts.gridEl.innerHTML = '<div class="looks-loading">Loading latest Habbo furni catalog...</div>';
-    }
-    this.opts.loadMoreBtn.style.display = 'none';
+    const nextPage = typeof pageOrReset === 'number' ? Math.max(1, pageOrReset) : pageOrReset ? 1 : this.currentPage;
+    this.currentPage = nextPage;
+    const offset = (this.currentPage - 1) * this.pageSize;
+
+    this.opts.gridEl.innerHTML = '<div class="looks-loading">Loading latest Habbo furni catalog...</div>';
+    this.opts.prevBtn.disabled = true;
+    this.opts.nextBtn.disabled = true;
 
     try {
       const params = new URLSearchParams({
         search: this.opts.searchInput.value.trim(),
         category: this.opts.categorySelect.value,
         sort: this.opts.sortSelect.value,
-        offset: String(this.offset),
+        offset: String(offset),
         limit: String(this.pageSize),
       });
       const res = await apiFetch<FurnidataResponse>(`/api/habbo/furnidata?${params.toString()}`);
-      if (reset) {
-        this.catalogItems = res.items;
-      } else {
-        this.catalogItems.push(...res.items);
-      }
+      this.catalogItems = res.items;
       this.total = res.total;
-      this.offset = res.offset + res.items.length;
-      this.hasMore = res.hasMore;
+      this.opts.gridEl.scrollTop = 0;
       this.renderCatalog();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to load Habbo furni';
       this.opts.gridEl.innerHTML = `<div class="looks-loading">${msg}</div>`;
       this.opts.footerInfoEl.textContent = 'Catalog unavailable';
+      this.opts.pagerEl.style.display = 'none';
     } finally {
       this.loading = false;
     }
@@ -191,7 +198,7 @@ export class FurniCatalogController {
     if (this.catalogItems.length === 0) {
       grid.innerHTML = '<div class="looks-loading">No matching furni found.</div>';
       this.opts.footerInfoEl.textContent = '0 items';
-      this.opts.loadMoreBtn.style.display = 'none';
+      this.opts.pagerEl.style.display = 'none';
       return;
     }
 
@@ -244,7 +251,6 @@ export class FurniCatalogController {
           this.opts.onRequireAuth('Create or sign into an account to place furni.');
           return;
         }
-        this.close();
         this.opts.onStartPlacement({
           classname: item.classname,
           revision: item.revision,
@@ -288,14 +294,20 @@ export class FurniCatalogController {
     }
 
     grid.appendChild(frag);
-    this.opts.footerInfoEl.textContent = `Showing ${this.catalogItems.length} of ${this.total.toLocaleString()} Habbo items`;
-    this.opts.loadMoreBtn.style.display = this.hasMore ? '' : 'none';
+    const totalPages = Math.max(1, Math.ceil(this.total / this.pageSize));
+    const startIdx = (this.currentPage - 1) * this.pageSize + 1;
+    const endIdx = Math.min(this.total, startIdx + this.catalogItems.length - 1);
+    this.opts.footerInfoEl.textContent = `${startIdx}–${endIdx} of ${this.total.toLocaleString()}`;
+    this.opts.pagerEl.style.display = totalPages > 1 ? 'inline-flex' : 'none';
+    this.opts.pageInfoEl.textContent = `${this.currentPage} / ${totalPages}`;
+    this.opts.prevBtn.disabled = this.currentPage <= 1;
+    this.opts.nextBtn.disabled = this.currentPage >= totalPages;
   }
 
   private renderInventory(): void {
     const grid = this.opts.gridEl;
     grid.innerHTML = '';
-    this.opts.loadMoreBtn.style.display = 'none';
+    this.opts.pagerEl.style.display = 'none';
 
     if (!this.opts.isSignedIn()) {
       grid.innerHTML =
@@ -354,7 +366,6 @@ export class FurniCatalogController {
       placeBtn.textContent = 'Place';
       placeBtn.addEventListener('click', () => {
         this.opts.onClickSfx();
-        this.close();
         this.opts.onStartPlacement({
           classname: item.classname,
           revision: item.revision,

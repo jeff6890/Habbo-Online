@@ -4,13 +4,17 @@ import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import express, { type Request, type Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
-import { isPngTopClipped, uncropHabboAvatarPng } from './server/avatarUncrop.ts';
-import { findFurniByClassname, getFurniSpriteBundle, queryFurniCatalog } from './server/furni.ts';
+import { getValidFigureSetKeys, isPngTopClipped, renderStandaloneClothingIcon, uncropHabboAvatarPng } from './server/avatarUncrop.ts';
+import { findFurniByClassname, getClothingNameMap, getFurniSpriteBundle, queryFurniCatalog } from './server/furni.ts';
 import {
   DEFAULT_AVATAR_COLORS,
   LoftStore,
+  isHotelOwnerUsername,
+  normalizeRoomCategory,
   type AvatarColors,
   type StoredAccount,
+  type StoredBotState,
+  type StoredCustomWalls,
   type StoredFurniItem,
   type StoredRoom,
   type StoredRoomRight,
@@ -34,6 +38,9 @@ interface PlayerState {
   typing: boolean;
   hasRights: boolean;
   isOwner: boolean;
+  isHotelOwner?: boolean;
+  isBot?: boolean;
+  botFreeWalk?: boolean;
 }
 
 interface ChatRecord {
@@ -73,10 +80,12 @@ interface HabboColorEntry {
 
 interface HabboSetEntry {
   id: string;
+  name?: string;
   gender: 'M' | 'F' | 'U';
   club: number;
   colorable: boolean;
   colorCount: number;
+  partSig?: string;
 }
 
 interface HabboSetTypeEntry {
@@ -206,6 +215,52 @@ function isExpandable(col: number, row: number, floorTiles: Set<string>): boolea
   );
 }
 
+function emptyCustomWalls(): StoredCustomWalls {
+  return { addLeft: [], removeLeft: [], addRight: [], removeRight: [] };
+}
+
+function sanitizeTileKeyArray(raw: unknown, maxLen = 1200): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const match = /^(-?\d+),(-?\d+)$/.exec(item.trim());
+    if (!match) continue;
+    const c = Number(match[1]);
+    const r = Number(match[2]);
+    if (c < MIN_EXPAND_COL || c > MAX_EXPAND_COL || r < MIN_EXPAND_ROW || r > MAX_EXPAND_ROW) continue;
+    const norm = `${c},${r}`;
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(norm);
+    if (out.length >= maxLen) break;
+  }
+  return out;
+}
+
+function sanitizeCustomWalls(raw: unknown): StoredCustomWalls {
+  if (!raw || typeof raw !== 'object') return emptyCustomWalls();
+  const obj = raw as Record<string, unknown>;
+  return {
+    addLeft: sanitizeTileKeyArray(obj.addLeft),
+    removeLeft: sanitizeTileKeyArray(obj.removeLeft),
+    addRight: sanitizeTileKeyArray(obj.addRight),
+    removeRight: sanitizeTileKeyArray(obj.removeRight),
+  };
+}
+
+function sanitizeDoorTile(raw: unknown, floorTiles: Set<string>): { col: number; row: number } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const col = Number(obj.col);
+  const row = Number(obj.row);
+  if (!Number.isInteger(col) || !Number.isInteger(row)) return null;
+  if (col < MIN_EXPAND_COL || col > MAX_EXPAND_COL || row < MIN_EXPAND_ROW || row > MAX_EXPAND_ROW) return null;
+  if (!floorTiles.has(tileKey(col, row))) return null;
+  return { col, row };
+}
+
 function sanitizeHex(value: unknown, fallback: string): string {
   if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value.trim())) {
     return value.trim().toLowerCase();
@@ -228,6 +283,16 @@ function sanitizeFacing(val: unknown): number {
   const n = Number(val);
   if (Number.isInteger(n) && n >= 0 && n <= 7) return n;
   return 0;
+}
+
+/**
+ * Maps Habbo furni dir (0=NE, 2=SE, 4=SW, 6=NW) to internal FacingDir (0=SE, 2=SW, 4=NW, 6=NE).
+ */
+function furniDirToFacing(dir: number): number {
+  if (dir === 0 || dir === 2 || dir === 4 || dir === 6) {
+    return (dir + 6) % 8;
+  }
+  return sanitizeFacing(dir);
 }
 
 function sanitizeFigure(val: unknown): string {
@@ -297,8 +362,26 @@ async function getOrLoadActiveRoom(roomId: string): Promise<ActiveRoom | null> {
     chatHistory: [],
     nextChatId: 1,
   };
+  if (roomId === 'loft-main') {
+    room.players.set(FRANK_BOT_ID, createFrankBotPlayer());
+  }
   activeRooms.set(roomId, room);
   return room;
+}
+
+const hotelOwnerIds = new Set<string>();
+
+function isHotelOwnerAccount(acc: StoredAccount | null | undefined): boolean {
+  if (!acc) return false;
+  const isOwnerRank = acc.rank === 'owner' || isHotelOwnerUsername(acc.usernameLower);
+  if (isOwnerRank) {
+    hotelOwnerIds.add(acc.id);
+  }
+  return isOwnerRank;
+}
+
+function isHotelOwnerId(accountId: string | null | undefined): boolean {
+  return Boolean(accountId && hotelOwnerIds.has(accountId));
 }
 
 function canEditRoom(room: ActiveRoom, accountId: string | null): boolean {
@@ -307,12 +390,15 @@ function canEditRoom(room: ActiveRoom, accountId: string | null): boolean {
   }
   if (!accountId) return false;
   if (room.meta.ownerId === accountId) return true;
+  if (isHotelOwnerId(accountId) && room.id === 'loft-main') return true;
   return room.rights.has(accountId);
 }
 
 function isRoomOwner(room: ActiveRoom, accountId: string | null): boolean {
   if (!accountId) return false;
-  return room.meta.ownerId === accountId;
+  if (room.meta.ownerId === accountId) return true;
+  if (room.id === 'loft-main' && isHotelOwnerId(accountId)) return true;
+  return false;
 }
 
 function sendJson(ws: WebSocket, data: unknown): void {
@@ -331,6 +417,93 @@ function broadcast(room: ActiveRoom, data: unknown, excludeId?: string): void {
   }
 }
 
+const FRANK_BOT_ID = 'bot-frank';
+const FRANK_BOT_FIGURE = 'hr-165-45.hd-180-1.ch-255-66.lg-275-66.sh-305-62.ha-1002-66.fa-1201-62';
+const FRANK_INFO_MESSAGES = [
+  'Welcome to Hubbo Hotel! Click anywhere on the floor to walk around.',
+  'Tip: Click a chair, sofa, or throne to take a seat and relax!',
+  'Tip: Open the Looks button in the sidebar to customize your outfit and hair.',
+  'Tip: Open the Shop button to place real Habbo furni right inside your rooms.',
+  'Tip: Click the Rooms button to create and design your very own room!',
+  'Tip: Click any player to view their profile, add them as a friend, or give respect.',
+  'Tip: Try the wave and dance emotes, or use Shout and Whisper from the chat bar.',
+];
+
+let frankBotState: StoredBotState = {
+  id: FRANK_BOT_ID,
+  freeWalk: false,
+  habboFigure: FRANK_BOT_FIGURE,
+  habboUsername: '',
+  col: 1,
+  row: 2,
+  facing: 0,
+};
+
+function createFrankBotPlayer(): PlayerState {
+  const saved = store.getBotState(FRANK_BOT_ID);
+  if (saved) {
+    frankBotState = { ...frankBotState, ...saved };
+  }
+  return {
+    id: FRANK_BOT_ID,
+    accountId: null,
+    nickname: 'Frank',
+    motto: 'Hotel Manager · Welcome to Hubbo Hotel!',
+    respectsReceived: 0,
+    col: frankBotState.col,
+    row: frankBotState.row,
+    facing: sanitizeFacing(frankBotState.facing),
+    action: '',
+    avatarColors: { ...DEFAULT_AVATAR_COLORS },
+    habboUsername: frankBotState.habboUsername,
+    habboFigure: frankBotState.habboFigure || FRANK_BOT_FIGURE,
+    typing: false,
+    hasRights: true,
+    isOwner: true,
+    isBot: true,
+    botFreeWalk: Boolean(frankBotState.freeWalk),
+  };
+}
+
+function emitFrankMessage(room: ActiveRoom, text: string): void {
+  const bot = room.players.get(FRANK_BOT_ID);
+  if (!bot || room.sockets.size === 0) return;
+  const record: ChatRecord = {
+    id: room.nextChatId++,
+    senderId: FRANK_BOT_ID,
+    sender: bot.nickname,
+    text,
+    mode: 'say',
+    habboUsername: bot.habboUsername,
+    habboFigure: bot.habboFigure,
+    avatarColors: bot.avatarColors,
+    createdAt: Date.now(),
+    durationMs: 0,
+  };
+  room.chatHistory.push(record);
+  if (room.chatHistory.length > 100) {
+    room.chatHistory.shift();
+  }
+  broadcast(room, { type: 'chat:message', message: record });
+}
+
+function getTotalOnlineCount(): number {
+  let total = 0;
+  for (const room of activeRooms.values()) {
+    total += room.sockets.size;
+  }
+  return total;
+}
+
+function broadcastGlobalOnlineCount(wss: WebSocketServer): void {
+  const raw = JSON.stringify({ type: 'stats:online', totalOnline: getTotalOnlineCount() });
+  for (const client of wss.clients) {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(raw);
+    }
+  }
+}
+
 // --- Habbo Figuredata XML -> JSON Cache ---
 let cachedFigureData: HabboFigureDataResponse | null = null;
 let cachedFigureDataAt = 0;
@@ -342,7 +515,7 @@ function readAttr(attrs: string, name: string): string {
   return match ? match[1] : '';
 }
 
-function parseFigureDataXml(xml: string): HabboFigureDataResponse {
+function parseFigureDataXml(xml: string, clothingNames?: Map<string, string>): HabboFigureDataResponse {
   const palettes: Record<string, HabboColorEntry[]> = {};
   const paletteRe = /<palette\s+id="([^"]+)">([\s\S]*?)<\/palette>/gi;
   let pm: RegExpExecArray | null;
@@ -389,31 +562,44 @@ function parseFigureDataXml(xml: string): HabboFigureDataResponse {
       if (readAttr(sAttrs, 'selectable') === '0') continue;
 
       const id = readAttr(sAttrs, 'id');
+      const name = clothingNames?.get(id);
       const rawGender = readAttr(sAttrs, 'gender').toUpperCase();
       const gender: 'M' | 'F' | 'U' = rawGender === 'M' || rawGender === 'F' ? rawGender : 'U';
       const club = Number(readAttr(sAttrs, 'club') || '0');
       const colorable = readAttr(sAttrs, 'colorable') !== '0';
 
       let maxColorIndex = 0;
-      if (colorable) {
-        const partRe = /<part\s+([^>]+)\/?>/gi;
-        let partM: RegExpExecArray | null;
-        while ((partM = partRe.exec(sBody)) !== null) {
-          const pAttrs = partM[1];
-          if (readAttr(pAttrs, 'colorable') === '0') continue;
-          const cIdx = Number(readAttr(pAttrs, 'colorindex') || '1');
-          if (cIdx > maxColorIndex) maxColorIndex = cIdx;
+      const sigParts: string[] = [];
+      const partRe = /<part\s+([^>]+)\/?>/gi;
+      let partM: RegExpExecArray | null;
+      while ((partM = partRe.exec(sBody)) !== null) {
+        const pAttrs = partM[1];
+        const pId = readAttr(pAttrs, 'id');
+        const pType = readAttr(pAttrs, 'type').toLowerCase();
+        const cIdx = Number(readAttr(pAttrs, 'colorindex') || '0');
+        if (pId && pType) {
+          sigParts.push(`${pType}:${pId}:${cIdx}`);
+        }
+        if (colorable && readAttr(pAttrs, 'colorable') !== '0') {
+          const ci = Number(readAttr(pAttrs, 'colorindex') || '1');
+          if (ci > maxColorIndex) maxColorIndex = ci;
         }
       }
+      sigParts.sort();
+      const partSig = sigParts.length > 0 ? sigParts.join('|') : undefined;
 
       sets.push({
         id,
+        ...(name ? { name } : {}),
         gender,
         club,
         colorable,
         colorCount: colorable ? Math.max(1, Math.min(2, maxColorIndex || 1)) : 0,
+        ...(partSig ? { partSig } : {}),
       });
     }
+
+    sets.sort((a, b) => Number(b.id) - Number(a.id));
 
     setTypes.push({
       type,
@@ -437,14 +623,30 @@ async function getFigureData(): Promise<HabboFigureDataResponse> {
   }
 
   figureDataInFlight = (async () => {
-    const res = await fetch('https://www.habbo.com/gamedata/figuredata/1', {
-      headers: { Accept: 'application/xml,text/xml' },
-    });
+    const [res, clothingNames, validSetKeys] = await Promise.all([
+      fetch('https://www.habbo.com/gamedata/figuredata/1', {
+        headers: { Accept: 'application/xml,text/xml' },
+      }),
+      getClothingNameMap().catch(() => new Map<string, string>()),
+      getValidFigureSetKeys().catch(() => null),
+    ]);
     if (!res.ok) {
       throw new Error(`Habbo figuredata HTTP ${res.status}`);
     }
     const xml = await res.text();
-    const parsed = parseFigureDataXml(xml);
+    const parsed = parseFigureDataXml(xml, clothingNames);
+    // Deduplicate exact ID duplicates and remove broken sets with no mapped SWF asset
+    for (const st of parsed.setTypes) {
+      const seenIds = new Set<string>();
+      const cleanSets: HabboSetEntry[] = [];
+      for (const s of st.sets) {
+        if (!s.id || seenIds.has(s.id)) continue;
+        if (validSetKeys && !validSetKeys.has(`${st.type.toLowerCase()}:${s.id}`)) continue;
+        seenIds.add(s.id);
+        cleanSets.push(s);
+      }
+      st.sets = cleanSets;
+    }
     cachedFigureData = parsed;
     cachedFigureDataAt = Date.now();
     return parsed;
@@ -473,6 +675,8 @@ function updateLiveAccountInRooms(account: StoredAccount): void {
 
 async function main(): Promise<void> {
   await store.init();
+  const playboyAcc = await store.getAccountByUsername('playboy');
+  if (playboyAcc) isHotelOwnerAccount(playboyAcc);
   // Preload public lobby in memory
   await getOrLoadActiveRoom('loft-main');
 
@@ -505,6 +709,7 @@ async function main(): Promise<void> {
       };
 
       const { account, starterRoom } = await store.createAccount(rawUser, rawPass, initialLook);
+      isHotelOwnerAccount(account);
       const token = signToken(account.id);
       setSessionCookie(req, res, token);
       res.json({
@@ -532,6 +737,7 @@ async function main(): Promise<void> {
       return;
     }
 
+    isHotelOwnerAccount(account);
     const token = signToken(account.id);
     setSessionCookie(req, res, token);
     res.json({
@@ -551,6 +757,7 @@ async function main(): Promise<void> {
       res.json({ user: null, token: null });
       return;
     }
+    isHotelOwnerAccount(account);
     const token = signToken(account.id);
     res.json({ user: toPublicAccount(account), token });
   });
@@ -660,7 +867,7 @@ async function main(): Promise<void> {
         findFurniByClassname(classname),
         getFurniSpriteBundle(classname, revision),
       ]);
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Cache-Control', 'public, max-age=60');
       res.json({
         classname: bundle.classname,
         revision: bundle.revision,
@@ -681,6 +888,7 @@ async function main(): Promise<void> {
     const revision = Number(req.query.revision || 0);
     const dir = Number(req.query.dir || 0);
     const state = Number(req.query.state || 0);
+    const layer = typeof req.query.layer === 'string' ? req.query.layer.trim().toLowerCase() : '';
     if (!classname || !/^[A-Za-z0-9_*-]+$/.test(classname)) {
       res.status(400).send('Invalid classname');
       return;
@@ -690,12 +898,30 @@ async function main(): Promise<void> {
       const exactKey = `${dir}_${state}`;
       const fallbackDirKey = `${dir}_0`;
       const firstDir = bundle.directions[0] ?? 0;
-      const buf =
-        bundle.pngBuffers.get(exactKey) ??
-        bundle.pngBuffers.get(fallbackDirKey) ??
-        bundle.pngBuffers.get(`${firstDir}_${state}`) ??
-        bundle.pngBuffers.get(`${firstDir}_0`) ??
-        bundle.pngBuffers.values().next().value;
+      const pick = (map: Map<string, Buffer>) =>
+        map.get(exactKey) ??
+        map.get(fallbackDirKey) ??
+        map.get(`${firstDir}_${state}`) ??
+        map.get(`${firstDir}_0`);
+
+      let buf: Buffer | undefined;
+      if (layer.startsWith('band_')) {
+        const bandNum = Number(layer.slice(5));
+        if (Number.isFinite(bandNum)) {
+          const bMap = bundle.bandPngBuffers.get(exactKey) ?? bundle.bandPngBuffers.get(fallbackDirKey);
+          buf = bMap?.get(bandNum);
+        }
+      } else if (layer === 'front') {
+        buf = bundle.frontPngBuffers.get(exactKey) ?? bundle.frontPngBuffers.get(fallbackDirKey);
+      } else if (layer === 'back') {
+        buf =
+          bundle.backPngBuffers.get(exactKey) ??
+          bundle.backPngBuffers.get(fallbackDirKey) ??
+          pick(bundle.pngBuffers) ??
+          bundle.pngBuffers.values().next().value;
+      } else {
+        buf = pick(bundle.pngBuffers) ?? bundle.pngBuffers.values().next().value;
+      }
       if (!buf) {
         res.status(404).send('Sprite not available');
         return;
@@ -713,7 +939,7 @@ async function main(): Promise<void> {
     string,
     Promise<{ buf: Buffer; stillClipped: boolean } | null>
   >();
-  const MAX_AVATAR_IMAGE_CACHE = 600;
+  const MAX_AVATAR_IMAGE_CACHE = 2000;
 
   app.get('/api/habbo/avatarimage', async (req, res) => {
     const figure = typeof req.query.figure === 'string' ? req.query.figure.trim().slice(0, 260) : '';
@@ -783,7 +1009,7 @@ async function main(): Promise<void> {
             size,
             headonly,
           });
-          const stillClipped = isPngTopClipped(buf);
+          const stillClipped = buf === rawBuf && isPngTopClipped(buf);
           if (!stillClipped) {
             if (avatarImageCache.size >= MAX_AVATAR_IMAGE_CACHE) {
               const oldestKey = avatarImageCache.keys().next().value;
@@ -812,6 +1038,66 @@ async function main(): Promise<void> {
       result.stillClipped ? 'no-store' : 'public, max-age=86400'
     );
     res.send(result.buf);
+  });
+
+  const clothingIconHttpCache = new Map<string, Buffer>();
+  const clothingIconHttpInFlight = new Map<string, Promise<Buffer | null>>();
+  const MAX_CLOTHING_ICON_HTTP_CACHE = 1500;
+
+  app.get('/api/habbo/clothing-icon', async (req, res) => {
+    const type = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : '';
+    const id = typeof req.query.id === 'string' ? req.query.id.trim() : '';
+    const rawColors = typeof req.query.colors === 'string' ? req.query.colors.trim() : '';
+
+    if (!/^[a-z]{2}$/.test(type) || !/^\d+$/.test(id)) {
+      res.status(400).send('Invalid clothing icon params');
+      return;
+    }
+    const colors = /^\d+(?:-\d+)*$/.test(rawColors) ? rawColors.split('-').slice(0, 2) : [];
+    const cacheKey = `swf:${type}:${id}:${colors.join('-')}`;
+
+    const cached = clothingIconHttpCache.get(cacheKey);
+    if (cached) {
+      clothingIconHttpCache.delete(cacheKey);
+      clothingIconHttpCache.set(cacheKey, cached);
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(cached);
+      return;
+    }
+
+    let pending = clothingIconHttpInFlight.get(cacheKey);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          // Always render standalone official Habbo SWF clothing sprite (no mannequin, no hanger furni icon, no bald avatar)
+          const swfPng = await renderStandaloneClothingIcon(type, id, colors);
+          if (swfPng && swfPng.byteLength > 0) {
+            if (clothingIconHttpCache.size >= MAX_CLOTHING_ICON_HTTP_CACHE) {
+              const oldestKey = clothingIconHttpCache.keys().next().value;
+              if (oldestKey) clothingIconHttpCache.delete(oldestKey);
+            }
+            clothingIconHttpCache.set(cacheKey, swfPng);
+            return swfPng;
+          }
+          return null;
+        } catch {
+          return null;
+        } finally {
+          clothingIconHttpInFlight.delete(cacheKey);
+        }
+      })();
+      clothingIconHttpInFlight.set(cacheKey, pending);
+    }
+
+    const buf = await pending;
+    if (!buf) {
+      res.status(404).send('Clothing icon not available');
+      return;
+    }
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(buf);
   });
 
   // --- Inventory ---
@@ -869,7 +1155,7 @@ async function main(): Promise<void> {
     const mapped = await Promise.all(
       all.map(async (r) => {
         const live = activeRooms.get(r.id);
-        const onlineCount = live ? live.players.size : 0;
+        const onlineCount = live ? live.sockets.size : 0;
         const furniCount = live ? live.furni.size : (await store.getRoomFurni(r.id)).length;
         return {
           id: r.id,
@@ -877,6 +1163,7 @@ async function main(): Promise<void> {
           ownerUsername: r.ownerUsername,
           name: r.name,
           description: r.description,
+          category: r.category,
           accessMode: r.accessMode,
           maxUsers: r.maxUsers,
           onlineCount,
@@ -897,7 +1184,8 @@ async function main(): Promise<void> {
         return (
           r.name.toLowerCase().includes(q) ||
           r.ownerUsername.toLowerCase().includes(q) ||
-          r.description.toLowerCase().includes(q)
+          r.description.toLowerCase().includes(q) ||
+          r.category.toLowerCase().includes(q)
         );
       }
       return true;
@@ -927,6 +1215,7 @@ async function main(): Promise<void> {
     const room = await store.createUserRoom(account, {
       name,
       description: typeof req.body?.description === 'string' ? req.body.description : '',
+      category: normalizeRoomCategory(req.body?.category),
       cols: Number(req.body?.cols || 8),
       rows: Number(req.body?.rows || 12),
       accessMode: req.body?.accessMode === 'locked' ? 'locked' : 'open',
@@ -947,7 +1236,8 @@ async function main(): Promise<void> {
       res.status(404).json({ error: 'Room not found' });
       return;
     }
-    if (room.meta.ownerId !== account.id) {
+    isHotelOwnerAccount(account);
+    if (!isRoomOwner(room, account.id)) {
       res.status(403).json({ error: 'Only the room owner can edit room settings' });
       return;
     }
@@ -958,6 +1248,9 @@ async function main(): Promise<void> {
     }
     if (typeof req.body?.description === 'string') {
       patch.description = req.body.description.trim().slice(0, 120);
+    }
+    if (req.body?.category !== undefined) {
+      patch.category = normalizeRoomCategory(req.body.category);
     }
     if (typeof req.body?.wallColor === 'string') {
       patch.wallColor = sanitizeHex(req.body.wallColor, room.meta.wallColor);
@@ -982,6 +1275,7 @@ async function main(): Promise<void> {
       type: 'room:settings',
       name: updated.name,
       description: updated.description,
+      category: updated.category,
       wallColor: updated.wallColor,
       floorColor: updated.floorColor,
       accessMode: updated.accessMode,
@@ -1002,7 +1296,8 @@ async function main(): Promise<void> {
       res.status(404).json({ error: 'Room not found' });
       return;
     }
-    if (room.meta.ownerId !== account.id) {
+    isHotelOwnerAccount(account);
+    if (!isRoomOwner(room, account.id)) {
       res.status(403).json({ error: 'Only the room owner can manage rights' });
       return;
     }
@@ -1047,7 +1342,8 @@ async function main(): Promise<void> {
       res.status(404).json({ error: 'Room not found' });
       return;
     }
-    if (room.meta.ownerId !== account.id) {
+    isHotelOwnerAccount(account);
+    if (!isRoomOwner(room, account.id)) {
       res.status(403).json({ error: 'Only the room owner can manage rights' });
       return;
     }
@@ -1186,6 +1482,7 @@ async function main(): Promise<void> {
       }
       broadcast(currentRoom, { type: 'player:left', id: clientId });
       currentRoom = null;
+      broadcastGlobalOnlineCount(wss);
     };
 
     ws.on('message', async (rawBuf) => {
@@ -1233,9 +1530,32 @@ async function main(): Promise<void> {
         }
         currentRoom = targetRoom;
 
-        let col = Number.isInteger(msg.col) ? Number(msg.col) : 3;
-        let row = Number.isInteger(msg.row) ? Number(msg.row) : 5;
-        if (!targetRoom.floorTiles.has(tileKey(col, row))) {
+        // Spawn entering users on the configured doorway tile when available
+        let col = -1;
+        let row = 3;
+        let spawnFacing = 0;
+        const configuredDoor = targetRoom.meta.doorTile;
+        if (configuredDoor && targetRoom.floorTiles.has(tileKey(configuredDoor.col, configuredDoor.row))) {
+          col = configuredDoor.col;
+          row = configuredDoor.row;
+          spawnFacing = 0;
+        } else if (targetRoom.floorTiles.has(tileKey(-1, 3))) {
+          col = -1;
+          row = 3;
+          spawnFacing = 0;
+        } else if (targetRoom.floorTiles.has(tileKey(0, 3))) {
+          col = 0;
+          row = 3;
+          spawnFacing = 0;
+        } else if (
+          Number.isInteger(msg.col) &&
+          Number.isInteger(msg.row) &&
+          targetRoom.floorTiles.has(tileKey(Number(msg.col), Number(msg.row)))
+        ) {
+          col = Number(msg.col);
+          row = Number(msg.row);
+          spawnFacing = sanitizeFacing(msg.facing);
+        } else {
           const firstKey = targetRoom.floorTiles.values().next().value;
           if (typeof firstKey === 'string') {
             const [fc, fr] = firstKey.split(',').map(Number);
@@ -1247,6 +1567,7 @@ async function main(): Promise<void> {
           }
         }
 
+        const hotelOwner = isHotelOwnerAccount(account);
         const hasRights = canEditRoom(targetRoom, account?.id ?? null);
         const owner = isRoomOwner(targetRoom, account?.id ?? null);
 
@@ -1261,7 +1582,7 @@ async function main(): Promise<void> {
           respectsReceived: account?.respectsReceived ?? 0,
           col,
           row,
-          facing: sanitizeFacing(msg.facing),
+          facing: spawnFacing,
           action: '',
           avatarColors: account?.avatarColors ?? sanitizeColors(msg.avatarColors),
           habboUsername: account
@@ -1273,6 +1594,7 @@ async function main(): Promise<void> {
           typing: false,
           hasRights,
           isOwner: owner,
+          isHotelOwner: hotelOwner,
         };
 
         const alreadyPresent = targetRoom.players.has(clientId);
@@ -1295,6 +1617,7 @@ async function main(): Promise<void> {
             roomId: targetRoom.id,
             roomName: targetRoom.meta.name,
             roomDescription: targetRoom.meta.description,
+            roomCategory: targetRoom.meta.category,
             ownerId: targetRoom.meta.ownerId,
             ownerUsername: targetRoom.meta.ownerUsername,
             isOwner: owner,
@@ -1306,14 +1629,30 @@ async function main(): Promise<void> {
             rightsList,
             players: Array.from(targetRoom.players.values()),
             floorTiles: Array.from(targetRoom.floorTiles),
+            doorTile: targetRoom.meta.doorTile ?? (targetRoom.floorTiles.has(tileKey(-1, 3)) ? { col: -1, row: 3 } : null),
+            customWalls: sanitizeCustomWalls(targetRoom.meta.customWalls),
             furni: Array.from(targetRoom.furni.values()),
             propsEnabled: targetRoom.meta.propsEnabled,
             chatHistory: targetRoom.chatHistory,
+            totalOnline: getTotalOnlineCount(),
           },
         });
 
         if (!alreadyPresent) {
           broadcast(targetRoom, { type: 'player:joined', player }, clientId);
+          broadcastGlobalOnlineCount(wss);
+          if (targetRoom.id === 'loft-main') {
+            const welcomeRoom = targetRoom;
+            const welcomeName = player.nickname;
+            setTimeout(() => {
+              if (welcomeRoom.sockets.has(clientId)) {
+                emitFrankMessage(
+                  welcomeRoom,
+                  `Welcome to Hubbo Hotel, ${welcomeName}! Make yourself at home in the lobby.`
+                );
+              }
+            }, 1400);
+          }
         } else {
           broadcast(targetRoom, { type: 'player:updated', player }, clientId);
         }
@@ -1344,11 +1683,11 @@ async function main(): Promise<void> {
           if (cells.includes(key)) {
             if (f.canLay) {
               nextAction = 'lay';
-              player.facing = sanitizeFacing(f.dir);
+              player.facing = furniDirToFacing(f.dir);
               break;
             } else if (f.canSit) {
               nextAction = 'sit';
-              player.facing = sanitizeFacing(f.dir);
+              player.facing = furniDirToFacing(f.dir);
               break;
             }
           }
@@ -1453,8 +1792,8 @@ async function main(): Promise<void> {
         }
         broadcast(room, { type: 'player:updated', player }, clientId);
       } else if (type === 'tile:add') {
-        if (!canEditRoom(room, player.accountId)) {
-          sendJson(ws, { type: 'error', message: 'You need room rights to expand the floorplan.' });
+        if (!isRoomOwner(room, player.accountId)) {
+          sendJson(ws, { type: 'error', message: 'Only the room owner can edit the floorplan.' });
           return;
         }
         const col = Number(msg.col);
@@ -1467,8 +1806,8 @@ async function main(): Promise<void> {
         await store.updateRoom(room.id, { floorTiles: nextTiles });
         broadcast(room, { type: 'room:tile_added', col, row }, clientId);
       } else if (type === 'tile:remove') {
-        if (!canEditRoom(room, player.accountId)) {
-          sendJson(ws, { type: 'error', message: 'You need room rights to edit the floorplan.' });
+        if (!isRoomOwner(room, player.accountId)) {
+          sendJson(ws, { type: 'error', message: 'Only the room owner can edit the floorplan.' });
           return;
         }
         const col = Number(msg.col);
@@ -1490,9 +1829,51 @@ async function main(): Promise<void> {
         room.meta.floorTiles = nextTiles;
         await store.updateRoom(room.id, { floorTiles: nextTiles });
         broadcast(room, { type: 'room:tile_removed', col, row }, clientId);
+      } else if (type === 'floorplan:sync') {
+        if (!isRoomOwner(room, player.accountId)) {
+          sendJson(ws, { type: 'error', message: 'Only the room owner can edit the floorplan.' });
+          return;
+        }
+        const nextTilesArr = sanitizeTileKeyArray(msg.floorTiles);
+        if (nextTilesArr.length === 0) return;
+        const nextTileSet = new Set(nextTilesArr);
+        for (const p of room.players.values()) {
+          if (!nextTileSet.has(tileKey(Math.round(p.col), Math.round(p.row)))) {
+            sendJson(ws, { type: 'error', message: 'Cannot remove tiles where players are standing.' });
+            return;
+          }
+        }
+        for (const f of room.furni.values()) {
+          for (const cell of getFurniFootprint(f.col, f.row, f.xdim, f.ydim, f.dir)) {
+            if (!nextTileSet.has(cell)) {
+              sendJson(ws, { type: 'error', message: 'Pick up furni on removed tiles first.' });
+              return;
+            }
+          }
+        }
+        const nextCustomWalls = sanitizeCustomWalls(msg.customWalls);
+        const nextDoorTile = sanitizeDoorTile(msg.doorTile, nextTileSet);
+        room.floorTiles = nextTileSet;
+        room.meta.floorTiles = nextTilesArr;
+        room.meta.customWalls = nextCustomWalls;
+        room.meta.doorTile = nextDoorTile;
+        await store.updateRoom(room.id, {
+          floorTiles: nextTilesArr,
+          customWalls: nextCustomWalls,
+          doorTile: nextDoorTile,
+        });
+        broadcast(
+          room,
+          {
+            type: 'room:floorplan',
+            floorTiles: nextTilesArr,
+            customWalls: nextCustomWalls,
+            doorTile: nextDoorTile,
+          },
+          clientId
+        );
       } else if (type === 'props:set') {
-        if (!canEditRoom(room, player.accountId)) {
-          sendJson(ws, { type: 'error', message: 'You need room rights to toggle props.' });
+        if (!isRoomOwner(room, player.accountId)) {
           return;
         }
         room.meta.propsEnabled = Boolean(msg.enabled);
@@ -1605,6 +1986,22 @@ async function main(): Promise<void> {
         item.dir = dir;
         await store.updateRoomFurni(item.id, { col, row, dir });
         broadcast(room, { type: 'furni:updated', item });
+        if (item.canSit || item.canLay) {
+          const updatedCells = getFurniFootprint(col, row, item.xdim, item.ydim, dir);
+          const nextFacing = furniDirToFacing(dir);
+          for (const p of room.players.values()) {
+            if (updatedCells.includes(tileKey(p.col, p.row)) && p.facing !== nextFacing) {
+              p.facing = nextFacing;
+              broadcast(room, {
+                type: 'player:moved',
+                id: p.id,
+                col: p.col,
+                row: p.row,
+                facing: p.facing,
+              });
+            }
+          }
+        }
       } else if (type === 'furni:state') {
         const id = typeof msg.id === 'string' ? msg.id : '';
         const item = room.furni.get(id);
@@ -1685,10 +2082,10 @@ async function main(): Promise<void> {
           }
         }
       } else if (type === 'room:kick') {
-        if (!canEditRoom(room, player.accountId) || room.id === 'loft-main') return;
+        if (!isRoomOwner(room, player.accountId) || room.id === 'loft-main') return;
         const targetId = typeof msg.targetId === 'string' ? msg.targetId : '';
         const targetPlayer = room.players.get(targetId);
-        if (!targetPlayer || targetPlayer.accountId === room.meta.ownerId) return;
+        if (!targetPlayer || targetId === FRANK_BOT_ID || targetPlayer.accountId === room.meta.ownerId) return;
         const targetSock = room.sockets.get(targetId);
         if (targetSock) {
           sendJson(targetSock, {
@@ -1697,6 +2094,39 @@ async function main(): Promise<void> {
             fallbackRoomId: 'loft-main',
           });
         }
+      } else if (type === 'bot:update') {
+        const senderAcc = player.accountId ? await store.getAccountById(player.accountId) : null;
+        if (!isHotelOwnerAccount(senderAcc)) {
+          sendJson(ws, { type: 'error', message: 'Only the hotel owner can edit bots.' });
+          return;
+        }
+        const botId = typeof msg.botId === 'string' ? msg.botId : '';
+        if (botId !== FRANK_BOT_ID) return;
+        const lobby = activeRooms.get('loft-main');
+        const bot = lobby?.players.get(FRANK_BOT_ID);
+        if (!lobby || !bot) return;
+
+        if (typeof msg.freeWalk === 'boolean') {
+          frankBotState.freeWalk = msg.freeWalk;
+          bot.botFreeWalk = msg.freeWalk;
+        }
+        if (typeof msg.habboFigure === 'string') {
+          const cleanFig = sanitizeFigure(msg.habboFigure);
+          if (cleanFig) {
+            frankBotState.habboFigure = cleanFig;
+            bot.habboFigure = cleanFig;
+          }
+        }
+        if (typeof msg.habboUsername === 'string') {
+          const cleanUser = msg.habboUsername.trim().slice(0, 32);
+          frankBotState.habboUsername = cleanUser;
+          bot.habboUsername = cleanUser;
+        }
+        frankBotState.col = bot.col;
+        frankBotState.row = bot.row;
+        frankBotState.facing = bot.facing;
+        store.saveBotState(frankBotState);
+        broadcast(lobby, { type: 'player:updated', player: bot });
       }
     });
 
@@ -1725,9 +2155,70 @@ async function main(): Promise<void> {
     });
   }
 
+  let frankTipIndex = 0;
+  setInterval(() => {
+    const lobby = activeRooms.get('loft-main');
+    if (!lobby || lobby.sockets.size === 0) return;
+    emitFrankMessage(lobby, FRANK_INFO_MESSAGES[frankTipIndex % FRANK_INFO_MESSAGES.length]);
+    frankTipIndex++;
+  }, 28000);
+
+  setInterval(() => {
+    if (!frankBotState.freeWalk) return;
+    const lobby = activeRooms.get('loft-main');
+    if (!lobby || lobby.sockets.size === 0) return;
+    const bot = lobby.players.get(FRANK_BOT_ID);
+    if (!bot) return;
+
+    const blocked = new Set<string>(['-1,3', '0,3']);
+    for (const f of lobby.furni.values()) {
+      if (f.canStand) continue;
+      for (const cell of getFurniFootprint(f.col, f.row, f.xdim, f.ydim, f.dir)) {
+        blocked.add(cell);
+      }
+    }
+    const candidates: Array<{ col: number; row: number }> = [];
+    for (const key of lobby.floorTiles) {
+      if (blocked.has(key)) continue;
+      const [c, r] = key.split(',').map(Number);
+      const dist = Math.abs(c - bot.col) + Math.abs(r - bot.row);
+      if (dist >= 1 && dist <= 5) {
+        candidates.push({ col: c, row: r });
+      }
+    }
+    if (candidates.length === 0) return;
+    const next = candidates[Math.floor(Math.random() * candidates.length)];
+    const dc = Math.sign(next.col - bot.col);
+    const dr = Math.sign(next.row - bot.row);
+    let nextFacing = bot.facing;
+    if (dc > 0 && dr === 0) nextFacing = 0;
+    else if (dc > 0 && dr > 0) nextFacing = 1;
+    else if (dc === 0 && dr > 0) nextFacing = 2;
+    else if (dc < 0 && dr > 0) nextFacing = 3;
+    else if (dc < 0 && dr === 0) nextFacing = 4;
+    else if (dc < 0 && dr < 0) nextFacing = 5;
+    else if (dc === 0 && dr < 0) nextFacing = 6;
+    else if (dc > 0 && dr < 0) nextFacing = 7;
+
+    bot.col = next.col;
+    bot.row = next.row;
+    bot.facing = nextFacing;
+    frankBotState.col = next.col;
+    frankBotState.row = next.row;
+    frankBotState.facing = nextFacing;
+    store.saveBotState(frankBotState);
+    broadcast(lobby, {
+      type: 'player:moved',
+      id: FRANK_BOT_ID,
+      col: bot.col,
+      row: bot.row,
+      facing: bot.facing,
+    });
+  }, 5500);
+
   const port = Number(process.env.DEFAULT_APP_PORT || 3000);
   httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`Quiet Corner Loft server listening on http://0.0.0.0:${port}`);
+    console.log(`Hubbo Hotel server listening on http://0.0.0.0:${port}`);
   });
 }
 

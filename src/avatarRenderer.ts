@@ -1192,7 +1192,8 @@ export function buildHabboAvatarUrl(
   action: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
   actionFrame = 0,
   headDelta: -1 | 0 | 1 = 0,
-  blink = false
+  blink = false,
+  talking = false
 ): string {
   const habboDir = FACING_TO_HABBO_DIR[dir];
   const headDir = wrapHabboDir(habboDir, headDelta);
@@ -1204,19 +1205,20 @@ export function buildHabboAvatarUrl(
     : `user=${encodeURIComponent((look.username ?? '').trim())}`;
   if (walking) {
     const frame = ((walkFrame % HABBO_WALK_FRAME_COUNT) + HABBO_WALK_FRAME_COUNT) % HABBO_WALK_FRAME_COUNT;
-    const gesture = headDelta !== 0 ? 'sml' : 'nrm';
+    const gesture = talking ? 'spk' : headDelta !== 0 ? 'sml' : 'nrm';
     return `https://www.habbo.com/habbo-imaging/avatarimage?${identityParam}&direction=${habboDir}&head_direction=${headDir}&action=wlk&frame=${frame}&gesture=${gesture}&size=m`;
   }
   if (action === 'wav') {
     const f = ((actionFrame % 2) + 2) % 2;
-    return `https://www.habbo.com/habbo-imaging/avatarimage?${identityParam}&direction=${habboDir}&head_direction=${headDir}&action=wav&frame=${f}&gesture=sml&size=m`;
+    const gesture = talking ? 'spk' : 'sml';
+    return `https://www.habbo.com/habbo-imaging/avatarimage?${identityParam}&direction=${habboDir}&head_direction=${headDir}&action=wav&frame=${f}&gesture=${gesture}&size=m`;
   }
   if (action === 'wlk_wav') {
     const f = ((actionFrame % 2) + 2) % 2;
     return `https://www.habbo.com/habbo-imaging/avatarimage?${identityParam}&direction=${habboDir}&head_direction=${headDir}&action=wlk,wav&frame=${f}&gesture=sml&size=m`;
   }
   const actParam = action ? `action=${action}` : 'action=';
-  const gesture = blink ? 'eyb' : 'nrm';
+  const gesture = action === 'lay' ? 'sml' : talking ? 'spk' : blink ? 'eyb' : 'nrm';
   return `https://www.habbo.com/habbo-imaging/avatarimage?${identityParam}&direction=${habboDir}&head_direction=${headDir}&${actParam}&gesture=${gesture}&size=m`;
 }
 
@@ -1228,26 +1230,28 @@ export function getHabboTextureKey(
   action: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
   actionFrame = 0,
   headDelta: -1 | 0 | 1 = 0,
-  blink = false
+  blink = false,
+  talking = false
 ): string {
   const id =
     typeof lookOrUser === 'string'
       ? `usr_${lookOrUser.trim().toLowerCase()}`
       : getHabboLookId(lookOrUser);
   const hdSuffix = headDelta === 0 ? '' : `_hd${headDelta > 0 ? 'p' : 'm'}1`;
-  const blinkSuffix = blink ? '_eyb' : '';
+  const talkSuffix = talking && action !== 'lay' ? '_spk' : '';
+  const blinkSuffix = !talkSuffix && blink ? '_eyb' : '';
   if (walking) {
     const frame = ((walkFrame % HABBO_WALK_FRAME_COUNT) + HABBO_WALK_FRAME_COUNT) % HABBO_WALK_FRAME_COUNT;
-    return `habbo_${id}_walk_d${dir}_f${frame}${hdSuffix}`;
+    return `habbo_${id}_walk_d${dir}_f${frame}${hdSuffix}${talkSuffix}`;
   }
   if (action === 'wav' || action === 'wlk_wav') {
     const f = ((actionFrame % 2) + 2) % 2;
-    return `habbo_${id}_${action}_d${dir}_f${f}${hdSuffix}`;
+    return `habbo_${id}_${action}_d${dir}_f${f}${hdSuffix}${talkSuffix}`;
   }
   if (action) {
-    return `habbo_${id}_${action}_d${dir}${hdSuffix}${blinkSuffix}`;
+    return `habbo_${id}_${action}_d${dir}${hdSuffix}${talkSuffix}${blinkSuffix}`;
   }
-  return `habbo_${id}_idle_d${dir}${hdSuffix}${blinkSuffix}`;
+  return `habbo_${id}_idle_d${dir}${hdSuffix}${talkSuffix}${blinkSuffix}`;
 }
 
 export function getHabboDanceStepTextureKey(
@@ -1292,7 +1296,7 @@ export function toLocalHabboProxyUrl(url: string): string {
   const prefix = 'https://www.habbo.com/habbo-imaging/avatarimage';
   if (url.startsWith(prefix)) {
     const sep = url.includes('?') ? '&' : '?';
-    return `/api/habbo/avatarimage${url.slice(prefix.length)}${sep}uncrop=3`;
+    return `/api/habbo/avatarimage${url.slice(prefix.length)}${sep}uncrop=7`;
   }
   return url;
 }
@@ -1372,10 +1376,11 @@ async function loadSingleHabboSprite(
   action: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
   actionFrame = 0,
   headDelta: -1 | 0 | 1 = 0,
-  blink = false
+  blink = false,
+  talking = false
 ): Promise<boolean> {
-  const key = getHabboTextureKey(look, dir, walking, walkFrame, action, actionFrame, headDelta, blink);
-  const url = buildHabboAvatarUrl(look, dir, walking, walkFrame, action, actionFrame, headDelta, blink);
+  const key = getHabboTextureKey(look, dir, walking, walkFrame, action, actionFrame, headDelta, blink, talking);
+  const url = buildHabboAvatarUrl(look, dir, walking, walkFrame, action, actionFrame, headDelta, blink, talking);
   return loadHabboImageByUrl(scene, key, url);
 }
 
@@ -1393,12 +1398,15 @@ export async function ensureHabboActionSprite(
     ]);
     return results.some(Boolean);
   }
-  if (action === 'sit' || action === 'lay') {
+  if (action === 'sit') {
     const results = await Promise.all([
-      loadSingleHabboSprite(scene, look, dir, false, 0, action, 0, 0, false),
-      loadSingleHabboSprite(scene, look, dir, false, 0, action, 0, 0, true),
+      loadSingleHabboSprite(scene, look, dir, false, 0, 'sit', 0, 0, false),
+      loadSingleHabboSprite(scene, look, dir, false, 0, 'sit', 0, 0, true),
     ]);
     return results.some(Boolean);
+  }
+  if (action === 'lay') {
+    return loadSingleHabboSprite(scene, look, dir, false, 0, 'lay', 0, 0, false);
   }
   if (isHabboDanceAction(action)) {
     const seen = new Set<string>();
@@ -1427,11 +1435,48 @@ async function loadHabboHeadSprite(scene: Phaser.Scene, look: HabboLookRef): Pro
   return loadHabboImageByUrl(scene, key, url, Phaser.Textures.FilterMode.NEAREST);
 }
 
+async function runWithConcurrency(
+  tasks: Array<() => Promise<unknown>>,
+  limit = 4
+): Promise<void> {
+  let idx = 0;
+  const workers: Promise<void>[] = [];
+  const count = Math.min(limit, tasks.length);
+  for (let i = 0; i < count; i++) {
+    workers.push(
+      (async () => {
+        while (idx < tasks.length) {
+          const cur = idx++;
+          await tasks[cur]().catch(() => undefined);
+        }
+      })()
+    );
+  }
+  await Promise.all(workers);
+}
+
+export function ensureHabboSingleSprite(
+  scene: Phaser.Scene,
+  look: HabboLookRef,
+  dir: FacingDir,
+  walking: boolean,
+  walkFrame = 0,
+  action: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
+  actionFrame = 0,
+  headDelta: -1 | 0 | 1 = 0,
+  blink = false,
+  talking = false
+): Promise<boolean> {
+  if (!hasHabboLook(look)) return Promise.resolve(false);
+  return loadSingleHabboSprite(scene, look, dir, walking, walkFrame, action, actionFrame, headDelta, blink, talking);
+}
+
 export async function preloadHabboAvatarSprites(
   scene: Phaser.Scene,
   lookOrUser: string | HabboLookRef,
   priorityDir: FacingDir = 0,
-  onAllLoaded?: () => void
+  onAllLoaded?: () => void,
+  onProgress?: () => void
 ): Promise<boolean> {
   const look: HabboLookRef =
     typeof lookOrUser === 'string'
@@ -1439,44 +1484,73 @@ export async function preloadHabboAvatarSprites(
       : { username: lookOrUser.username?.trim(), figure: lookOrUser.figure?.trim() };
   if (!hasHabboLook(look)) return false;
 
-  // Load current facing idle + blink + 4 walk frames + head portrait first so the avatar & chat bubble update immediately
-  const priorityTasks: Promise<boolean>[] = [
-    loadSingleHabboSprite(scene, look, priorityDir, false, 0, '', 0, 0, false),
-    loadSingleHabboSprite(scene, look, priorityDir, false, 0, '', 0, 0, true),
-    loadHabboHeadSprite(scene, look),
-  ];
-  for (let f = 0; f < HABBO_WALK_FRAME_COUNT; f++) {
-    priorityTasks.push(loadSingleHabboSprite(scene, look, priorityDir, true, f));
-  }
-  const priorityOk = await Promise.all(priorityTasks);
-
-  if (!priorityOk.some(Boolean)) {
+  // 1. Load ONLY the current-facing idle sprite first so clicking "Wear Look" updates the avatar immediately!
+  const idleOk = await loadSingleHabboSprite(scene, look, priorityDir, false, 0, '', 0, 0, false);
+  if (!idleOk) {
     return false;
   }
+  onProgress?.();
 
-  // Load remaining 7 directions + common emote & dance frames in background
-  const restTasks: Promise<boolean>[] = [
-    loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wav', 0),
-    loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wav', 1),
-    loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wlk_wav', 0),
-    loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wlk_wav', 1),
-    loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'sit', 0, 0, false),
-    loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'sit', 0, 0, true),
-    ensureHabboActionSprite(scene, look, priorityDir, 'dance'),
-    ensureHabboActionSprite(scene, look, priorityDir, 'dance2'),
-    ensureHabboActionSprite(scene, look, priorityDir, 'dance3'),
-    ensureHabboActionSprite(scene, look, priorityDir, 'dance4'),
-  ];
+  // 2. High-priority tier: ALL remaining idle directions + ALL walk frames (so turning/walking NEVER drags old clothes or stalls behind dances!)
+  const movementTasks: Array<() => Promise<unknown>> = [];
+  for (let f = 0; f < HABBO_WALK_FRAME_COUNT; f++) {
+    movementTasks.push(async () => {
+      const ok = await loadSingleHabboSprite(scene, look, priorityDir, true, f);
+      if (ok) onProgress?.();
+    });
+  }
+  movementTasks.push(async () => {
+    const ok = await loadHabboHeadSprite(scene, look);
+    if (ok) onProgress?.();
+  });
   for (const dir of ALL_FACING_DIRS) {
     if (dir === priorityDir) continue;
-    restTasks.push(loadSingleHabboSprite(scene, look, dir, false, 0, '', 0, 0, false));
-    restTasks.push(loadSingleHabboSprite(scene, look, dir, false, 0, '', 0, 0, true));
+    movementTasks.push(async () => {
+      const ok = await loadSingleHabboSprite(scene, look, dir, false, 0, '', 0, 0, false);
+      if (ok) onProgress?.();
+    });
+  }
+  for (const dir of ALL_FACING_DIRS) {
+    if (dir === priorityDir) continue;
     for (let f = 0; f < HABBO_WALK_FRAME_COUNT; f++) {
-      restTasks.push(loadSingleHabboSprite(scene, look, dir, true, f));
+      movementTasks.push(async () => {
+        const ok = await loadSingleHabboSprite(scene, look, dir, true, f);
+        if (ok) onProgress?.();
+      });
     }
   }
-  void Promise.all(restTasks).then(() => {
-    onAllLoaded?.();
-  });
+
+  // 3. Low-priority tier: blinks, waves, sits, lays, and dances (loaded ONLY after all movement sprites finish)
+  const emoteTasks: Array<() => Promise<unknown>> = [
+    () => loadSingleHabboSprite(scene, look, priorityDir, false, 0, '', 0, 0, true),
+    () => loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wav', 0),
+    () => loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wav', 1),
+    () => loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wlk_wav', 0),
+    () => loadSingleHabboSprite(scene, look, priorityDir, false, 0, 'wlk_wav', 1),
+  ];
+  for (const sitDir of [0, 2, 4, 6] as FacingDir[]) {
+    emoteTasks.push(() => loadSingleHabboSprite(scene, look, sitDir, false, 0, 'sit', 0, 0, false));
+    emoteTasks.push(() => loadSingleHabboSprite(scene, look, sitDir, false, 0, 'lay', 0, 0, false));
+  }
+  emoteTasks.push(() => ensureHabboActionSprite(scene, look, priorityDir, 'dance'));
+  emoteTasks.push(() => ensureHabboActionSprite(scene, look, priorityDir, 'dance2'));
+  emoteTasks.push(() => ensureHabboActionSprite(scene, look, priorityDir, 'dance3'));
+  emoteTasks.push(() => ensureHabboActionSprite(scene, look, priorityDir, 'dance4'));
+  for (const dir of ALL_FACING_DIRS) {
+    if (dir === priorityDir) continue;
+    emoteTasks.push(() => loadSingleHabboSprite(scene, look, dir, false, 0, '', 0, 0, true));
+  }
+  for (const sitDir of [0, 2, 4, 6] as FacingDir[]) {
+    emoteTasks.push(() => loadSingleHabboSprite(scene, look, sitDir, false, 0, 'sit', 0, 0, true));
+  }
+
+  void runWithConcurrency(movementTasks, 6)
+    .then(() => {
+      onAllLoaded?.();
+      return runWithConcurrency(emoteTasks, 4);
+    })
+    .then(() => {
+      onAllLoaded?.();
+    });
   return true;
 }

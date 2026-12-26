@@ -24,6 +24,8 @@ export interface FurniSpriteFrameInfo {
   anchorY: number;
   width: number;
   height: number;
+  hasFrontLayer?: boolean;
+  depthBands?: number[];
 }
 
 export interface FurniSpriteBundle {
@@ -33,6 +35,9 @@ export interface FurniSpriteBundle {
   stateCount: number;
   frames: Record<string, FurniSpriteFrameInfo>;
   pngBuffers: Map<string, Buffer>;
+  backPngBuffers: Map<string, Buffer>;
+  frontPngBuffers: Map<string, Buffer>;
+  bandPngBuffers: Map<string, Map<number, Buffer>>;
 }
 
 interface RawFurniEntry {
@@ -50,11 +55,14 @@ interface RawFurniEntry {
   canstandon?: boolean;
   height?: number;
   rare?: boolean;
+  customparams?: string;
 }
 
 const FURNIDATA_TTL_MS = 6 * 60 * 60 * 1000;
 let cachedCatalog: FurniCatalogItem[] | null = null;
 let cachedByClass = new Map<string, FurniCatalogItem>();
+let cachedClothingNames = new Map<string, string>();
+let cachedClothingIcons = new Map<string, string>();
 let cachedAt = 0;
 let catalogInFlight: Promise<FurniCatalogItem[]> | null = null;
 
@@ -154,24 +162,41 @@ export async function getFurniCatalog(): Promise<FurniCatalogItem[]> {
 
     const items: FurniCatalogItem[] = [];
     const byClass = new Map<string, FurniCatalogItem>();
+    const clothingNames = new Map<string, string>();
+    const clothingIcons = new Map<string, string>();
     const floorRaw = json.roomitemtypes?.furnitype ?? [];
 
     for (const r of floorRaw) {
       if (!r.classname) continue;
+      const displayName = cleanDisplayName(r.name, r.classname);
+      const iconUrl = buildIconUrl(r.classname, Number(r.revision || 0));
+      if (
+        r.customparams &&
+        /(^|_)cloth(ing)?(_|$)/i.test(r.classname) &&
+        !/^test_/i.test(r.classname)
+      ) {
+        for (const rawId of String(r.customparams).split(',')) {
+          const id = rawId.trim();
+          if (id && /^\d+$/.test(id)) {
+            if (!clothingNames.has(id)) clothingNames.set(id, displayName);
+            if (!clothingIcons.has(id)) clothingIcons.set(id, iconUrl);
+          }
+        }
+      }
       const item: FurniCatalogItem = {
         id: Number(r.id || 0),
         classname: r.classname,
         revision: Number(r.revision || 0),
         category: (r.category || 'other').toLowerCase(),
         furniline: (r.furniline || '').toLowerCase(),
-        name: cleanDisplayName(r.name, r.classname),
+        name: displayName,
         description: r.description && !r.description.endsWith(' desc') ? r.description : '',
         xdim: Math.max(1, Number(r.xdim || 1)),
         ydim: Math.max(1, Number(r.ydim || 1)),
         canSit: Boolean(r.cansiton),
         canLay: Boolean(r.canlayon),
         canStand: Boolean(r.canstandon),
-        height: Number(r.height || 1),
+        height: typeof r.height === 'number' && Number.isFinite(r.height) ? Math.max(0, r.height) : 0,
         rare: Boolean(r.rare),
         isWall: false,
         iconUrl: buildIconUrl(r.classname, Number(r.revision || 0)),
@@ -184,6 +209,8 @@ export async function getFurniCatalog(): Promise<FurniCatalogItem[]> {
 
     cachedCatalog = items;
     cachedByClass = byClass;
+    cachedClothingNames = clothingNames;
+    cachedClothingIcons = clothingIcons;
     cachedAt = Date.now();
     return items;
   })().finally(() => {
@@ -191,6 +218,16 @@ export async function getFurniCatalog(): Promise<FurniCatalogItem[]> {
   });
 
   return catalogInFlight;
+}
+
+export async function getClothingNameMap(): Promise<Map<string, string>> {
+  await getFurniCatalog();
+  return cachedClothingNames;
+}
+
+export async function getClothingIconMap(): Promise<Map<string, string>> {
+  await getFurniCatalog();
+  return cachedClothingIcons;
 }
 
 export async function findFurniByClassname(classname: string): Promise<FurniCatalogItem | null> {
@@ -242,7 +279,9 @@ export async function queryFurniCatalog(params: {
   });
 
   if (sort === 'newest') {
-    filtered = [...filtered].reverse();
+    filtered = [...filtered].sort((a, b) => b.id - a.id);
+  } else {
+    filtered = [...filtered].sort((a, b) => a.id - b.id);
   }
 
   return {
@@ -424,6 +463,8 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
   let layerCount = 1;
   let stateCount = 1;
   const layerInk = new Map<number, string>();
+  const layerZ = new Map<number, number>();
+  const dirLayerZ = new Map<number, Map<number, number>>();
 
   const vis64Match = visXml.match(/<visualization\s+[^>]*size="64"[^>]*>([\s\S]*?)<\/visualization>/i);
   if (vis64Match) {
@@ -433,18 +474,36 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
       layerCount = Math.min(10, Math.max(1, Number(headerMatch[1])));
     }
 
-    const dirRe = /<direction\s+id="(\d+)"/gi;
-    let dm: RegExpExecArray | null;
-    while ((dm = dirRe.exec(visBlock)) !== null) {
-      directionsSet.add(Number(dm[1]));
+    const baseLayersBlockMatch = visBlock.match(/<layers>([\s\S]*?)<\/layers>/i);
+    if (baseLayersBlockMatch) {
+      const layerRe = /<layer\s+([^>]+)\/?>/gi;
+      let lm: RegExpExecArray | null;
+      while ((lm = layerRe.exec(baseLayersBlockMatch[1])) !== null) {
+        const lid = Number(readAttr(lm[1], 'id') || '0');
+        const ink = readAttr(lm[1], 'ink').toUpperCase();
+        if (ink) layerInk.set(lid, ink);
+        const zStr = readAttr(lm[1], 'z');
+        if (zStr) layerZ.set(lid, Number(zStr) || 0);
+      }
     }
 
-    const layerRe = /<layer\s+([^>]+)\/?>/gi;
-    let lm: RegExpExecArray | null;
-    while ((lm = layerRe.exec(visBlock)) !== null) {
-      const lid = Number(readAttr(lm[1], 'id') || '0');
-      const ink = readAttr(lm[1], 'ink').toUpperCase();
-      if (ink) layerInk.set(lid, ink);
+    const dirBlockRe = /<direction\s+id="(\d+)"(?:\s*\/>|>([\s\S]*?)<\/direction>)/gi;
+    let dm: RegExpExecArray | null;
+    while ((dm = dirBlockRe.exec(visBlock)) !== null) {
+      const did = Number(dm[1]);
+      directionsSet.add(did);
+      const dBody = dm[2];
+      if (dBody) {
+        const ovMap = new Map<number, number>();
+        const dlRe = /<layer\s+([^>]+)\/?>/gi;
+        let dlm: RegExpExecArray | null;
+        while ((dlm = dlRe.exec(dBody)) !== null) {
+          const lid = Number(readAttr(dlm[1], 'id') || '0');
+          const zStr = readAttr(dlm[1], 'z');
+          if (zStr) ovMap.set(lid, Number(zStr) || 0);
+        }
+        if (ovMap.size > 0) dirLayerZ.set(did, ovMap);
+      }
     }
 
     const animRe = /<animation\s+id="(\d+)"/gi;
@@ -470,11 +529,71 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
   const directions = Array.from(directionsSet).sort((a, b) => a - b);
   const frames: Record<string, FurniSpriteFrameInfo> = {};
   const pngBuffers = new Map<string, Buffer>();
+  const backPngBuffers = new Map<string, Buffer>();
+  const frontPngBuffers = new Map<string, Buffer>();
+  const bandPngBuffers = new Map<string, Map<number, Buffer>>();
   const layerLetters = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
 
+  const renderLayersToPng = (
+    layers: {
+      bmp: SwfBitmap;
+      dx: number;
+      dy: number;
+      flipH: boolean;
+      alphaMul: number;
+      additive: boolean;
+      z: number;
+      order: number;
+    }[],
+    minX: number,
+    minY: number,
+    outW: number,
+    outH: number
+  ): Buffer => {
+    const out = new Uint8Array(outW * outH * 4);
+    for (const dl of layers) {
+      const bw = dl.bmp.width;
+      const bh = dl.bmp.height;
+      const ox = dl.dx - minX;
+      const oy = dl.dy - minY;
+      for (let y = 0; y < bh; y++) {
+        for (let x = 0; x < bw; x++) {
+          const sx = dl.flipH ? bw - 1 - x : x;
+          const sIdx = (y * bw + sx) * 4;
+          const saRaw = dl.bmp.rgba[sIdx + 3];
+          if (saRaw === 0) continue;
+          const sa = (saRaw * dl.alphaMul) / 255;
+          const sr = dl.bmp.rgba[sIdx];
+          const sg = dl.bmp.rgba[sIdx + 1];
+          const sb = dl.bmp.rgba[sIdx + 2];
+
+          const dIdx = ((oy + y) * outW + (ox + x)) * 4;
+          const da = out[dIdx + 3] / 255;
+
+          if (dl.additive) {
+            out[dIdx] = Math.min(255, Math.round(out[dIdx] + sr * sa));
+            out[dIdx + 1] = Math.min(255, Math.round(out[dIdx + 1] + sg * sa));
+            out[dIdx + 2] = Math.min(255, Math.round(out[dIdx + 2] + sb * sa));
+            out[dIdx + 3] = Math.min(255, Math.round(Math.max(da, sa) * 255));
+          } else {
+            const outA = sa + da * (1 - sa);
+            if (outA > 0) {
+              out[dIdx] = Math.round((sr * sa + out[dIdx] * da * (1 - sa)) / outA);
+              out[dIdx + 1] = Math.round((sg * sa + out[dIdx + 1] * da * (1 - sa)) / outA);
+              out[dIdx + 2] = Math.round((sb * sa + out[dIdx + 2] * da * (1 - sa)) / outA);
+              out[dIdx + 3] = Math.round(outA * 255);
+            }
+          }
+        }
+      }
+    }
+    return encodeRgbaToPng(outW, outH, out);
+  };
+
   for (const dir of directions) {
+    const dirZOverrides = dirLayerZ.get(dir);
     for (let state = 0; state < stateCount; state++) {
-      // Collect layers: shadow ('sd') first, then a..layerCount
+      // Collect layers: shadow ('sd') first, then a..layerCount sorted by z
       const drawLayers: {
         bmp: SwfBitmap;
         dx: number;
@@ -482,6 +601,8 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
         flipH: boolean;
         alphaMul: number;
         additive: boolean;
+        z: number;
+        order: number;
       }[] = [];
 
       const sdName = `${baseName}_64_sd_${dir}_0`;
@@ -490,11 +611,13 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
       if (sdSrc && sdMeta) {
         drawLayers.push({
           bmp: sdSrc,
-          dx: -sdMeta.x,
+          dx: sdMeta.flipH ? sdMeta.x - sdSrc.width + 1 : -sdMeta.x,
           dy: -sdMeta.y,
           flipH: sdMeta.flipH,
           alphaMul: 0.25,
           additive: false,
+          z: -1e9,
+          order: -1,
         });
       }
 
@@ -518,17 +641,21 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
           }
         }
         if (!bmp || !meta) continue;
+        const z = dirZOverrides?.get(li) ?? layerZ.get(li) ?? 0;
         drawLayers.push({
           bmp,
-          dx: -meta.x,
+          dx: meta.flipH ? meta.x - bmp.width + 1 : -meta.x,
           dy: -meta.y,
           flipH: meta.flipH,
           alphaMul: 1,
           additive: layerInk.get(li) === 'ADD',
+          z,
+          order: li,
         });
       }
 
       if (drawLayers.length === 0) continue;
+      drawLayers.sort((a, b) => a.z - b.z || a.order - b.order);
 
       let minX = Infinity;
       let minY = Infinity;
@@ -545,43 +672,30 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
       const outH = Math.max(1, maxY - minY);
       if (outW > 512 || outH > 512) continue;
 
-      const out = new Uint8Array(outW * outH * 4);
+      const hasBackNonShadow = drawLayers.some((dl) => dl.order >= 0 && dl.z < 500);
+      const hasFrontNonShadow = drawLayers.some((dl) => dl.order >= 0 && dl.z >= 500);
+      const hasFrontLayer = hasBackNonShadow && hasFrontNonShadow;
+
+      // Compute exact Habbo depth bands per tile slot so chairs/sofas sort accurately in ALL directions:
+      // Each tile slot is 1000 z units apart (slot = floor((z + 200) / 1000)).
+      // Layers with relZ >= 20 within a slot sit in front of the avatar on that tile (band = slot*10 + 5);
+      // layers with relZ < 20 sit behind the avatar on that tile (band = slot*10 + 0).
+      const bandGroups = new Map<number, typeof drawLayers>();
       for (const dl of drawLayers) {
-        const bw = dl.bmp.width;
-        const bh = dl.bmp.height;
-        const ox = dl.dx - minX;
-        const oy = dl.dy - minY;
-        for (let y = 0; y < bh; y++) {
-          for (let x = 0; x < bw; x++) {
-            const sx = dl.flipH ? bw - 1 - x : x;
-            const sIdx = (y * bw + sx) * 4;
-            const saRaw = dl.bmp.rgba[sIdx + 3];
-            if (saRaw === 0) continue;
-            const sa = (saRaw * dl.alphaMul) / 255;
-            const sr = dl.bmp.rgba[sIdx];
-            const sg = dl.bmp.rgba[sIdx + 1];
-            const sb = dl.bmp.rgba[sIdx + 2];
-
-            const dIdx = ((oy + y) * outW + (ox + x)) * 4;
-            const da = out[dIdx + 3] / 255;
-
-            if (dl.additive) {
-              out[dIdx] = Math.min(255, Math.round(out[dIdx] + sr * sa));
-              out[dIdx + 1] = Math.min(255, Math.round(out[dIdx + 1] + sg * sa));
-              out[dIdx + 2] = Math.min(255, Math.round(out[dIdx + 2] + sb * sa));
-              out[dIdx + 3] = Math.min(255, Math.round(Math.max(da, sa) * 255));
-            } else {
-              const outA = sa + da * (1 - sa);
-              if (outA > 0) {
-                out[dIdx] = Math.round((sr * sa + out[dIdx] * da * (1 - sa)) / outA);
-                out[dIdx + 1] = Math.round((sg * sa + out[dIdx + 1] * da * (1 - sa)) / outA);
-                out[dIdx + 2] = Math.round((sb * sa + out[dIdx + 2] * da * (1 - sa)) / outA);
-                out[dIdx + 3] = Math.round(outA * 255);
-              }
-            }
-          }
+        let band = 0;
+        if (dl.order >= 0) {
+          const slot = Math.max(0, Math.floor((dl.z + 200) / 1000));
+          const relZ = dl.z - slot * 1000;
+          band = slot * 10 + (relZ >= 20 ? 5 : 0);
         }
+        let arr = bandGroups.get(band);
+        if (!arr) {
+          arr = [];
+          bandGroups.set(band, arr);
+        }
+        arr.push(dl);
       }
+      const depthBands = Array.from(bandGroups.keys()).sort((a, b) => a - b);
 
       const key = `${dir}_${state}`;
       frames[key] = {
@@ -589,8 +703,24 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
         anchorY: -minY,
         width: outW,
         height: outH,
+        ...(hasFrontLayer ? { hasFrontLayer: true } : {}),
+        ...(depthBands.length > 1 ? { depthBands } : {}),
       };
-      pngBuffers.set(key, encodeRgbaToPng(outW, outH, out));
+      pngBuffers.set(key, renderLayersToPng(drawLayers, minX, minY, outW, outH));
+      if (hasFrontLayer) {
+        const backLayers = drawLayers.filter((dl) => dl.order < 0 || dl.z < 500);
+        const frontLayers = drawLayers.filter((dl) => dl.order >= 0 && dl.z >= 500);
+        backPngBuffers.set(key, renderLayersToPng(backLayers, minX, minY, outW, outH));
+        frontPngBuffers.set(key, renderLayersToPng(frontLayers, minX, minY, outW, outH));
+      }
+      if (depthBands.length > 1) {
+        const bMap = new Map<number, Buffer>();
+        for (const band of depthBands) {
+          const bLayers = bandGroups.get(band)!;
+          bMap.set(band, renderLayersToPng(bLayers, minX, minY, outW, outH));
+        }
+        bandPngBuffers.set(key, bMap);
+      }
     }
   }
 
@@ -601,6 +731,9 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
     stateCount,
     frames,
     pngBuffers,
+    backPngBuffers,
+    frontPngBuffers,
+    bandPngBuffers,
   };
 }
 
@@ -656,6 +789,9 @@ export async function getFurniSpriteBundle(
         stateCount: 1,
         frames,
         pngBuffers,
+        backPngBuffers: new Map<string, Buffer>(),
+        frontPngBuffers: new Map<string, Buffer>(),
+        bandPngBuffers: new Map<string, Map<number, Buffer>>(),
       };
     }
 

@@ -11,6 +11,22 @@ export interface AvatarColors {
   shoes: string;
 }
 
+export type AccountRank = 'owner' | 'user';
+
+export function isHotelOwnerUsername(usernameLower: string): boolean {
+  return usernameLower.trim().toLowerCase() === 'playboy';
+}
+
+export interface StoredBotState {
+  id: string;
+  freeWalk: boolean;
+  habboFigure: string;
+  habboUsername: string;
+  col: number;
+  row: number;
+  facing: number;
+}
+
 export interface StoredAccount {
   id: string;
   username: string; // Case-preserved as typed!
@@ -22,6 +38,7 @@ export interface StoredAccount {
   avatarColors: AvatarColors;
   credits: number;
   respectsReceived: number;
+  rank?: AccountRank;
   createdAt: number;
 }
 
@@ -34,7 +51,26 @@ export interface PublicAccount {
   avatarColors: AvatarColors;
   credits: number;
   respectsReceived: number;
+  rank: AccountRank;
   createdAt: number;
+}
+
+export type RoomCategory = 'Chat' | 'Games' | 'Build' | 'Event';
+export const ROOM_CATEGORIES: readonly RoomCategory[] = ['Chat', 'Games', 'Build', 'Event'];
+
+export function normalizeRoomCategory(val: unknown): RoomCategory {
+  if (typeof val === 'string') {
+    const found = ROOM_CATEGORIES.find((c) => c.toLowerCase() === val.trim().toLowerCase());
+    if (found) return found;
+  }
+  return 'Chat';
+}
+
+export interface StoredCustomWalls {
+  addLeft: string[];
+  removeLeft: string[];
+  addRight: string[];
+  removeRight: string[];
 }
 
 export interface StoredRoom {
@@ -43,7 +79,10 @@ export interface StoredRoom {
   ownerUsername: string;
   name: string; // Case-preserved
   description: string;
+  category: RoomCategory;
   floorTiles: string[];
+  doorTile?: { col: number; row: number } | null;
+  customWalls?: StoredCustomWalls;
   propsEnabled: boolean;
   wallColor: string;
   floorColor: string;
@@ -132,6 +171,7 @@ export function toPublicAccount(acc: StoredAccount): PublicAccount {
     avatarColors: acc.avatarColors,
     credits: acc.credits,
     respectsReceived: acc.respectsReceived,
+    rank: acc.rank === 'owner' || isHotelOwnerUsername(acc.usernameLower) ? 'owner' : 'user',
     createdAt: acc.createdAt,
   };
 }
@@ -165,11 +205,13 @@ interface DiskSnapshot {
   rights: StoredRoomRight[];
   friendships: StoredFriendship[];
   respectLogs: string[];
+  bots?: Record<string, StoredBotState>;
 }
 
 export class LoftStore {
   private supabase: SupabaseClient | null = null;
   private diskPath: string;
+  private memoryBots: Record<string, StoredBotState> = {};
   private cache: DiskSnapshot = {
     accounts: [],
     rooms: [],
@@ -178,6 +220,7 @@ export class LoftStore {
     rights: [],
     friendships: [],
     respectLogs: [],
+    bots: {},
   };
   private initPromise: Promise<void> | null = null;
 
@@ -227,14 +270,23 @@ export class LoftStore {
       const raw = readFileSync(this.diskPath, 'utf-8');
       const parsed = JSON.parse(raw) as Partial<DiskSnapshot>;
       this.cache = {
-        accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
-        rooms: Array.isArray(parsed.rooms) ? parsed.rooms : [],
+        accounts: Array.isArray(parsed.accounts)
+          ? parsed.accounts.map((a) => ({
+              ...a,
+              rank: a.rank === 'owner' || isHotelOwnerUsername(a.usernameLower) ? 'owner' : 'user',
+            }))
+          : [],
+        rooms: Array.isArray(parsed.rooms)
+          ? parsed.rooms.map((r) => ({ ...r, category: normalizeRoomCategory(r.category) }))
+          : [],
         furni: Array.isArray(parsed.furni) ? parsed.furni : [],
         inventory: Array.isArray(parsed.inventory) ? parsed.inventory : [],
         rights: Array.isArray(parsed.rights) ? parsed.rights : [],
         friendships: Array.isArray(parsed.friendships) ? parsed.friendships : [],
         respectLogs: Array.isArray(parsed.respectLogs) ? parsed.respectLogs : [],
+        bots: parsed.bots && typeof parsed.bots === 'object' ? parsed.bots : {},
       };
+      this.memoryBots = { ...(this.cache.bots ?? {}) };
     } catch {
       // Start fresh on corrupt file
     }
@@ -275,21 +327,151 @@ export class LoftStore {
     }
   }
 
-  private async ensurePublicLobbySeeded(): Promise<void> {
-    const existingRoom = await this.getRoomRaw('loft-main');
-    if (existingRoom) return;
+  private async getRoomFurniRaw(roomId: string): Promise<StoredFurniItem[]> {
+    if (this.supabase) {
+      const { data, error } = await this.supabase
+        .from('room_furni')
+        .select('*')
+        .eq('room_id', roomId)
+        .order('placed_at', { ascending: true });
+      if (error || !data) return [];
+      return data.map((r) => this.mapFurniRow(r));
+    }
+    return this.cache.furni.filter((f) => f.roomId === roomId);
+  }
 
+  private async insertRoomFurniRaw(item: StoredFurniItem): Promise<void> {
+    if (this.supabase) {
+      const { error } = await this.supabase.from('room_furni').insert({
+        id: item.id,
+        room_id: item.roomId,
+        owner_id: item.ownerId,
+        classname: item.classname,
+        revision: item.revision,
+        name: item.name,
+        col: item.col,
+        row: item.row,
+        z: item.z,
+        dir: item.dir,
+        state: item.state,
+        xdim: item.xdim,
+        ydim: item.ydim,
+        can_sit: item.canSit,
+        can_lay: item.canLay,
+        can_stand: item.canStand,
+        height: item.height,
+        placed_at: item.placedAt,
+      });
+      if (error) throw new Error(error.message);
+      return;
+    }
+    this.cache.furni.push(item);
+    this.saveDisk();
+  }
+
+  private async updateRoomNameRaw(
+    roomId: string,
+    name: string,
+    description: string,
+    ownerUsername?: string
+  ): Promise<void> {
+    if (this.supabase) {
+      const patch: Record<string, string> = { name, description };
+      if (ownerUsername) patch.owner_username = ownerUsername;
+      await this.supabase.from('rooms').update(patch).eq('id', roomId);
+      return;
+    }
+    const r = this.cache.rooms.find((x) => x.id === roomId);
+    if (r) {
+      r.name = name;
+      r.description = description;
+      if (ownerUsername) r.ownerUsername = ownerUsername;
+      this.saveDisk();
+    }
+  }
+
+  private getFootprintKeys(col: number, row: number, xdim: number, ydim: number, dir: number): string[] {
+    const rotated = dir === 2 || dir === 6;
+    const w = rotated ? ydim : xdim;
+    const h = rotated ? xdim : ydim;
+    const out: string[] = [];
+    for (let dx = 0; dx < w; dx++) {
+      for (let dy = 0; dy < h; dy++) {
+        out.push(`${col + dx},${row + dy}`);
+      }
+    }
+    return out;
+  }
+
+  private async seedLobbyFurniIfMissing(systemId: string): Promise<void> {
+    const existingFurni = await this.getRoomFurniRaw('loft-main');
+    if (existingFurni.some((f) => f.id.startsWith('lobby-'))) return;
+
+    const occupied = new Set<string>();
+    for (const f of existingFurni) {
+      if (f.canStand) continue;
+      for (const k of this.getFootprintKeys(f.col, f.row, f.xdim, f.ydim, f.dir)) {
+        occupied.add(k);
+      }
+    }
+
+    const now = Date.now();
+    const lobbyFurni: Array<Omit<StoredFurniItem, 'roomId' | 'ownerId' | 'z' | 'state' | 'placedAt'>> = [
+      { id: 'lobby-doormat-1', classname: 'doormat_plain', revision: 48082, name: 'Doormat', col: 0, row: 3, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: true, height: 0 },
+      { id: 'lobby-carpet-1', classname: 'hc_crpt', revision: 45508, name: 'Persian Carpet', col: 3, row: 3, dir: 0, xdim: 3, ydim: 5, canSit: false, canLay: false, canStand: true, height: 0 },
+      { id: 'lobby-desk-1', classname: 'hc_dsk', revision: 45508, name: 'Study desk', col: 2, row: 0, dir: 0, xdim: 1, ydim: 2, canSit: false, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-sofa-1', classname: 'club_sofa', revision: 45508, name: 'Club sofa', col: 3, row: 1, dir: 4, xdim: 2, ydim: 1, canSit: true, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-sofa-2', classname: 'club_sofa', revision: 45508, name: 'Club sofa', col: 5, row: 1, dir: 4, xdim: 2, ydim: 1, canSit: true, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-table-1', classname: 'table_polyfon_med', revision: 48082, name: 'Large Coffee Table', col: 4, row: 4, dir: 0, xdim: 2, ydim: 2, canSit: false, canLay: false, canStand: false, height: 0.7 },
+      { id: 'lobby-throne-1', classname: 'throne', revision: 45512, name: 'Throne', col: 6, row: 4, dir: 6, xdim: 1, ydim: 1, canSit: true, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-throne-2', classname: 'throne', revision: 45512, name: 'Throne', col: 6, row: 5, dir: 6, xdim: 1, ydim: 1, canSit: true, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-sofa-3', classname: 'club_sofa', revision: 45508, name: 'Club sofa', col: 3, row: 9, dir: 0, xdim: 2, ydim: 1, canSit: true, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-sofa-4', classname: 'sofa_polyfon', revision: 54450, name: 'Aquamarine Sofa', col: 5, row: 9, dir: 0, xdim: 2, ydim: 1, canSit: true, canLay: false, canStand: false, height: 1.2 },
+      { id: 'lobby-bar-1', classname: 'bar_basic', revision: 45508, name: 'Pura Minibar', col: 0, row: 7, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-bar-2', classname: 'bar_basic', revision: 45508, name: 'Pura Minibar', col: 0, row: 8, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-stool-1', classname: 'barchair_silo', revision: 56746, name: 'Gray Bar Stool', col: 1, row: 7, dir: 2, xdim: 1, ydim: 1, canSit: true, canLay: false, canStand: false, height: 1.5 },
+      { id: 'lobby-stool-2', classname: 'barchair_silo', revision: 56746, name: 'Gray Bar Stool', col: 1, row: 8, dir: 2, xdim: 1, ydim: 1, canSit: true, canLay: false, canStand: false, height: 1.5 },
+      { id: 'lobby-plant-1', classname: 'plant_pineapple', revision: 48082, name: 'Pineapple Plant', col: 0, row: 0, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-plant-2', classname: 'plant_pineapple', revision: 48082, name: 'Pineapple Plant', col: 7, row: 0, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-plant-3', classname: 'plant_pineapple', revision: 48082, name: 'Pineapple Plant', col: 7, row: 11, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-plant-4', classname: 'plant_pineapple', revision: 48082, name: 'Pineapple Plant', col: 0, row: 11, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-bonsai-1', classname: 'plant_bonsai', revision: 48082, name: 'Bonsai Tree', col: 7, row: 3, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-bonsai-2', classname: 'plant_bonsai', revision: 48082, name: 'Bonsai Tree', col: 0, row: 5, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: false, height: 1 },
+      { id: 'lobby-lamp-1', classname: 'lamp_armas', revision: 49500, name: 'Table Lamp', col: 2, row: 10, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: false, height: 1.5625 },
+      { id: 'lobby-lamp-2', classname: 'lamp_armas', revision: 49500, name: 'Table Lamp', col: 6, row: 10, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: false, height: 1.5625 },
+      { id: 'lobby-lamp-3', classname: 'hc_lmp', revision: 45508, name: 'Oil lamp', col: 7, row: 1, dir: 0, xdim: 1, ydim: 1, canSit: false, canLay: false, canStand: false, height: 1 },
+    ];
+
+    for (let i = 0; i < lobbyFurni.length; i++) {
+      const f = lobbyFurni[i];
+      const keys = this.getFootprintKeys(f.col, f.row, f.xdim, f.ydim, f.dir);
+      if (!f.canStand && keys.some((k) => occupied.has(k))) continue;
+      await this.insertRoomFurniRaw({
+        ...f,
+        roomId: 'loft-main',
+        ownerId: systemId,
+        z: 0,
+        state: 0,
+        placedAt: now + i,
+      });
+      if (!f.canStand) {
+        for (const k of keys) occupied.add(k);
+      }
+    }
+  }
+
+  private async ensurePublicLobbySeeded(): Promise<void> {
     const systemId = 'system-loft';
     let sysAcc = await this.getAccountRaw(systemId);
     if (!sysAcc) {
       sysAcc = {
         id: systemId,
-        username: 'LoftHost',
-        usernameLower: 'lofthost',
+        username: 'Frank',
+        usernameLower: 'frank',
         passwordHash: '',
-        motto: 'Welcome to Quiet Corner Loft!',
+        motto: 'Welcome to Hubbo Hotel!',
         habboUsername: '',
-        habboFigure: 'hr-100-61.hd-180-1.ch-210-66.lg-270-82.sh-290-80',
+        habboFigure: 'hr-165-45.hd-180-1.ch-255-66.lg-275-66.sh-305-62.ha-1002-66.fa-1201-62',
         avatarColors: { ...DEFAULT_AVATAR_COLORS },
         credits: 999999,
         respectsReceived: 0,
@@ -298,12 +480,27 @@ export class LoftStore {
       await this.insertAccount(sysAcc);
     }
 
+    const existingRoom = await this.getRoomRaw('loft-main');
+    if (existingRoom) {
+      if (existingRoom.name === 'Quiet Corner Loft' || existingRoom.ownerUsername === 'LoftHost') {
+        await this.updateRoomNameRaw(
+          'loft-main',
+          'Hubbo Hotel Lobby',
+          'Official welcome lobby of Hubbo Hotel. Meet Frank and make yourself at home!',
+          'Frank'
+        );
+      }
+      await this.seedLobbyFurniIfMissing(systemId);
+      return;
+    }
+
     await this.insertRoom({
       id: 'loft-main',
       ownerId: systemId,
-      ownerUsername: 'LoftHost',
-      name: 'Quiet Corner Loft',
-      description: 'Public lounge & hangout room. Make an account to build your own room!',
+      ownerUsername: 'Frank',
+      name: 'Hubbo Hotel Lobby',
+      description: 'Official welcome lobby of Hubbo Hotel. Meet Frank and make yourself at home!',
+      category: 'Chat',
       floorTiles: createDefaultFloorTilesList(8, 12),
       propsEnabled: false,
       wallColor: '#b2b4bc',
@@ -312,6 +509,7 @@ export class LoftStore {
       maxUsers: 50,
       createdAt: Date.now(),
     });
+    await this.seedLobbyFurniIfMissing(systemId);
   }
 
   // --- Account Operations ---
@@ -339,10 +537,12 @@ export class LoftStore {
   }
 
   private mapAccountRow(row: Record<string, unknown>): StoredAccount {
+    const usernameLower = String(row.username_lower);
+    const rawRank = row.rank === 'owner' ? 'owner' : 'user';
     return {
       id: String(row.id),
       username: String(row.username),
-      usernameLower: String(row.username_lower),
+      usernameLower,
       passwordHash: String(row.password_hash ?? ''),
       motto: String(row.motto ?? ''),
       habboUsername: String(row.habbo_username ?? ''),
@@ -350,8 +550,25 @@ export class LoftStore {
       avatarColors: (row.avatar_colors as AvatarColors) ?? { ...DEFAULT_AVATAR_COLORS },
       credits: Number(row.credits ?? 5000),
       respectsReceived: Number(row.respects_received ?? 0),
+      rank: rawRank === 'owner' || isHotelOwnerUsername(usernameLower) ? 'owner' : 'user',
       createdAt: Number(row.created_at ?? Date.now()),
     };
+  }
+
+  public getBotState(botId: string): StoredBotState | null {
+    if (this.supabase) {
+      return this.memoryBots[botId] ? { ...this.memoryBots[botId] } : null;
+    }
+    const found = this.cache.bots?.[botId];
+    return found ? { ...found } : null;
+  }
+
+  public saveBotState(state: StoredBotState): void {
+    this.memoryBots[state.id] = { ...state };
+    if (this.supabase) return;
+    if (!this.cache.bots) this.cache.bots = {};
+    this.cache.bots[state.id] = { ...state };
+    this.saveDisk();
   }
 
   private async getAccountRaw(id: string): Promise<StoredAccount | null> {
@@ -429,6 +646,7 @@ export class LoftStore {
       ownerUsername: acc.username,
       name: `${acc.username}'s Loft`,
       description: `Welcome to ${acc.username}'s room!`,
+      category: 'Chat',
       floorTiles: createDefaultFloorTilesList(8, 12),
       propsEnabled: false,
       wallColor: '#b2b4bc',
@@ -486,6 +704,7 @@ export class LoftStore {
       ownerUsername: String(row.owner_username),
       name: String(row.name),
       description: String(row.description ?? ''),
+      category: normalizeRoomCategory(row.category),
       floorTiles: Array.isArray(row.floor_tiles) ? (row.floor_tiles as string[]) : createDefaultFloorTilesList(),
       propsEnabled: Boolean(row.props_enabled),
       wallColor: String(row.wall_color ?? '#b2b4bc'),
@@ -504,6 +723,7 @@ export class LoftStore {
         owner_username: room.ownerUsername,
         name: room.name,
         description: room.description,
+        category: normalizeRoomCategory(room.category),
         floor_tiles: room.floorTiles,
         props_enabled: room.propsEnabled,
         wall_color: room.wallColor,
@@ -515,7 +735,10 @@ export class LoftStore {
       if (error) throw new Error(error.message);
       return;
     }
-    this.cache.rooms.push(room);
+    this.cache.rooms.push({
+      ...room,
+      category: normalizeRoomCategory(room.category),
+    });
     this.saveDisk();
   }
 
@@ -556,6 +779,7 @@ export class LoftStore {
     input: {
       name: string;
       description?: string;
+      category?: RoomCategory;
       cols?: number;
       rows?: number;
       accessMode?: 'open' | 'locked';
@@ -571,6 +795,7 @@ export class LoftStore {
       ownerUsername: owner.username,
       name: input.name.trim().slice(0, 36) || `${owner.username}'s Room`,
       description: (input.description ?? '').trim().slice(0, 120),
+      category: normalizeRoomCategory(input.category),
       floorTiles: createDefaultFloorTilesList(cols, rows),
       propsEnabled: false,
       wallColor: '#b2b4bc',
@@ -588,7 +813,10 @@ export class LoftStore {
     patch: Partial<{
       name: string;
       description: string;
+      category: RoomCategory;
       floorTiles: string[];
+      doorTile: { col: number; row: number } | null;
+      customWalls: StoredCustomWalls;
       propsEnabled: boolean;
       wallColor: string;
       floorColor: string;
@@ -601,6 +829,7 @@ export class LoftStore {
       const dbPatch: Record<string, unknown> = {};
       if (patch.name !== undefined) dbPatch.name = patch.name;
       if (patch.description !== undefined) dbPatch.description = patch.description;
+      if (patch.category !== undefined) dbPatch.category = normalizeRoomCategory(patch.category);
       if (patch.floorTiles !== undefined) dbPatch.floor_tiles = patch.floorTiles;
       if (patch.propsEnabled !== undefined) dbPatch.props_enabled = patch.propsEnabled;
       if (patch.wallColor !== undefined) dbPatch.wall_color = patch.wallColor;
@@ -620,7 +849,10 @@ export class LoftStore {
     if (!room) return null;
     if (patch.name !== undefined) room.name = patch.name;
     if (patch.description !== undefined) room.description = patch.description;
+    if (patch.category !== undefined) room.category = normalizeRoomCategory(patch.category);
     if (patch.floorTiles !== undefined) room.floorTiles = patch.floorTiles;
+    if (patch.doorTile !== undefined) room.doorTile = patch.doorTile;
+    if (patch.customWalls !== undefined) room.customWalls = patch.customWalls;
     if (patch.propsEnabled !== undefined) room.propsEnabled = patch.propsEnabled;
     if (patch.wallColor !== undefined) room.wallColor = patch.wallColor;
     if (patch.floorColor !== undefined) room.floorColor = patch.floorColor;

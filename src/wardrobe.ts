@@ -134,6 +134,11 @@ export interface WardrobeControllerOptions {
   clubSelect: HTMLSelectElement;
   searchInput: HTMLInputElement;
   gridEl: HTMLDivElement;
+  footerInfoEl: HTMLSpanElement;
+  pagerEl: HTMLDivElement;
+  prevBtn: HTMLButtonElement;
+  pageInfoEl: HTMLSpanElement;
+  nextBtn: HTMLButtonElement;
   colorHeaderEl: HTMLDivElement;
   colorChannel1Btn: HTMLButtonElement;
   colorChannel2Btn: HTMLButtonElement;
@@ -154,9 +159,9 @@ export class HabboWardrobeController {
   private clubFilter: 'ALL' | 'FREE' | 'HC' = 'ALL';
   private searchQuery = '';
   private linkedUsername = '';
-  private observer: IntersectionObserver | null = null;
-  private renderedCount = 0;
-  private currentFilteredSets: HabboSetEntry[] = [];
+  private currentPage = 1;
+  private readonly pageSize = 24;
+  private currentFilteredCount = 0;
   private isLoadingData = false;
 
   constructor(options: WardrobeControllerOptions) {
@@ -188,17 +193,20 @@ export class HabboWardrobeController {
     o.genderSelect.addEventListener('change', () => {
       const val = o.genderSelect.value;
       this.genderFilter = val === 'M' || val === 'F' ? val : 'ALL';
+      this.currentPage = 1;
       this.renderGrid();
     });
 
     o.clubSelect.addEventListener('change', () => {
       const val = o.clubSelect.value;
       this.clubFilter = val === 'FREE' || val === 'HC' ? val : 'ALL';
+      this.currentPage = 1;
       this.renderGrid();
     });
 
     o.searchInput.addEventListener('input', () => {
       this.searchQuery = o.searchInput.value.trim().toLowerCase();
+      this.currentPage = 1;
       this.renderGrid();
     });
 
@@ -238,11 +246,19 @@ export class HabboWardrobeController {
       this.renderPalette();
     });
 
-    // Infinite append on scroll so 500+ items in a category stay instant
-    o.gridEl.addEventListener('scroll', () => {
-      if (o.gridEl.scrollTop + o.gridEl.clientHeight >= o.gridEl.scrollHeight - 160) {
-        this.appendMoreGridItems(48);
-      }
+    o.prevBtn.addEventListener('click', () => {
+      if (this.currentPage <= 1) return;
+      o.onClickSfx?.();
+      this.currentPage--;
+      this.renderGrid();
+    });
+
+    o.nextBtn.addEventListener('click', () => {
+      const totalPages = Math.max(1, Math.ceil(this.currentFilteredCount / this.pageSize));
+      if (this.currentPage >= totalPages) return;
+      o.onClickSfx?.();
+      this.currentPage++;
+      this.renderGrid();
     });
   }
 
@@ -298,7 +314,6 @@ export class HabboWardrobeController {
 
   public close(): void {
     this.opts.modal.classList.remove('open');
-    this.observer?.disconnect();
   }
 
   public setFigure(figure: string, linkedUsername = ''): void {
@@ -432,6 +447,7 @@ export class HabboWardrobeController {
         this.opts.onClickSfx?.();
         this.activeCategory = cat.type;
         this.activeColorChannel = 0;
+        this.currentPage = 1;
         this.renderTabs();
         this.renderGrid();
         this.renderPalette();
@@ -458,56 +474,197 @@ export class HabboWardrobeController {
     return count >= 2 ? [first, first] : [first];
   }
 
-  private ensureObserver(): IntersectionObserver {
-    if (!this.observer) {
-      this.observer = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
-            const img = entry.target as HTMLImageElement;
-            const src = img.dataset.src;
-            if (src && !img.src) {
-              img.src = src;
-            }
-            this.observer?.unobserve(img);
-          }
-        },
-        { root: this.opts.gridEl, rootMargin: '120px' }
-      );
+  private getCurrentHeadGender(): 'M' | 'F' {
+    const hdPart = this.parts.get('hd');
+    const hdType = this.setTypeMap.get('hd');
+    if (hdPart && hdType) {
+      const hdSet = hdType.sets.find((s) => s.id === hdPart.id);
+      if (hdSet?.gender === 'F') return 'F';
+      if (hdSet?.gender === 'M') return 'M';
     }
-    return this.observer;
+    return 'M';
+  }
+
+  private findTwinForGender(
+    catType: string,
+    set: HabboSetEntry,
+    targetGender: 'M' | 'F'
+  ): HabboSetEntry | null {
+    const st = this.setTypeMap.get(catType);
+    if (!st) return null;
+    if (set.partSig) {
+      const exact = st.sets.find(
+        (s) => s.id !== set.id && s.partSig === set.partSig && (s.gender === targetGender || s.gender === 'U')
+      );
+      if (exact) return exact;
+    }
+    const rawName = set.name?.trim().toLowerCase();
+    if (rawName && !/\b(pack|lenses|collection|bundle|masks)\b/i.test(rawName)) {
+      const byName = st.sets.find(
+        (s) =>
+          s.id !== set.id &&
+          s.name?.trim().toLowerCase() === rawName &&
+          (s.gender === targetGender || s.gender === 'U')
+      );
+      if (byName) return byName;
+    }
+    return null;
+  }
+
+  private ensureGenderCompatibility(targetGender: 'M' | 'F'): void {
+    // 1. Switch head gender to match targetGender if incompatible (preserving skin color)
+    const hdType = this.setTypeMap.get('hd');
+    const hdPart = this.parts.get('hd');
+    if (hdType && hdPart) {
+      const hdSet = hdType.sets.find((s) => s.id === hdPart.id);
+      if (hdSet && hdSet.gender !== 'U' && hdSet.gender !== targetGender) {
+        const twin = this.findTwinForGender('hd', hdSet, targetGender);
+        const fallbackId = targetGender === 'F' ? '600' : '180';
+        const fallbackSet = hdType.sets.find((s) => s.id === fallbackId);
+        const nextHdId = twin?.id ?? fallbackSet?.id ?? hdPart.id;
+        this.parts.set('hd', {
+          type: 'hd',
+          id: nextHdId,
+          colors: [...hdPart.colors],
+        });
+      }
+    }
+
+    // 2. Swap any other equipped gender-locked part to its matching twin if one exists
+    for (const [partType, part] of Array.from(this.parts.entries())) {
+      if (partType === 'hd') continue;
+      const st = this.setTypeMap.get(partType);
+      if (!st) continue;
+      const curSet = st.sets.find((s) => s.id === part.id);
+      if (!curSet || curSet.gender === 'U' || curSet.gender === targetGender) continue;
+      const twin = this.findTwinForGender(partType, curSet, targetGender);
+      if (twin) {
+        this.parts.set(partType, {
+          type: partType,
+          id: twin.id,
+          colors: part.colors.slice(0, Math.max(1, twin.colorCount)),
+        });
+      }
+    }
   }
 
   private renderGrid(): void {
     const grid = this.opts.gridEl;
-    this.observer?.disconnect();
-    this.observer = null;
     grid.innerHTML = '';
-    this.renderedCount = 0;
+    grid.scrollTop = 0;
 
-    const st = this.setTypeMap.get(this.activeCategory);
-    if (!st) {
-      grid.innerHTML = '<div class="looks-loading">No items in this category.</div>';
-      return;
+    const isGlobalSearch = this.searchQuery.length > 0;
+    const filtered: Array<{
+      catType: string;
+      catLabel: string;
+      cropClass: string;
+      paletteId: string;
+      set: HabboSetEntry;
+    }> = [];
+
+    const categoriesToScan = isGlobalSearch
+      ? WARDROBE_CATEGORIES
+      : [this.getCategoryMeta(this.activeCategory)];
+
+    for (const cat of categoriesToScan) {
+      const st = this.setTypeMap.get(cat.type);
+      if (!st) continue;
+      for (const set of st.sets) {
+        if (this.genderFilter !== 'ALL' && set.gender !== 'U' && set.gender !== this.genderFilter) {
+          continue;
+        }
+        if (this.clubFilter === 'FREE' && set.club > 0) continue;
+        if (this.clubFilter === 'HC' && set.club === 0) continue;
+        if (isGlobalSearch) {
+          const nameMatch = set.name?.toLowerCase().includes(this.searchQuery) ?? false;
+          const idMatch = set.id.toLowerCase().includes(this.searchQuery);
+          const catMatch = cat.label.toLowerCase().includes(this.searchQuery);
+          if (!nameMatch && !idMatch && !catMatch) continue;
+        }
+        filtered.push({
+          catType: cat.type,
+          catLabel: cat.label,
+          cropClass: cat.cropClass,
+          paletteId: st.paletteId,
+          set,
+        });
+      }
     }
 
-    const filtered = st.sets.filter((set) => {
-      if (this.genderFilter !== 'ALL' && set.gender !== 'U' && set.gender !== this.genderFilter) {
-        return false;
-      }
-      if (this.clubFilter === 'FREE' && set.club > 0) return false;
-      if (this.clubFilter === 'HC' && set.club === 0) return false;
-      if (this.searchQuery && !set.id.toLowerCase().includes(this.searchQuery)) {
-        return false;
-      }
-      return true;
-    });
-    this.currentFilteredSets = filtered;
+    if (isGlobalSearch) {
+      filtered.sort((a, b) => Number(b.set.id) - Number(a.set.id));
+    }
 
-    const currentPart = this.parts.get(this.activeCategory);
+    // Deduplicate identical partSig pairs (e.g., hr-832/828, hr-510/115) and same-name M/F pairs
+    // when browsing Gender: All, preferring the version matching the user's current head gender so every item works!
+    const deduped: typeof filtered = [];
+    if (this.genderFilter === 'ALL') {
+      const preferredGender = this.getCurrentHeadGender();
+      const genderRank = (g: 'M' | 'F' | 'U'): number =>
+        g === 'U' ? 3 : g === preferredGender ? 2 : 1;
 
-    // Non-body categories can be removed ("None")
-    if (this.activeCategory !== 'hd') {
+      const chosenBySig = new Map<string, number>();
+      const chosenByName = new Map<string, { idx: number; hasM: boolean; hasF: boolean }>();
+
+      for (const entry of filtered) {
+        const sigKey = entry.set.partSig ? `${entry.catType}:${entry.set.partSig}` : '';
+        if (sigKey) {
+          const prevIdx = chosenBySig.get(sigKey);
+          if (prevIdx !== undefined) {
+            const prev = deduped[prevIdx];
+            if (genderRank(entry.set.gender) > genderRank(prev.set.gender)) {
+              deduped[prevIdx] = entry;
+            }
+            continue;
+          }
+        }
+
+        const rawName = entry.set.name?.trim().toLowerCase();
+        const isPack = rawName ? /\b(pack|lenses|collection|bundle|masks)\b/i.test(rawName) : false;
+        const nameKey = rawName ? `${entry.catType}:${rawName}` : '';
+        if (nameKey) {
+          const prev = chosenByName.get(nameKey);
+          if (prev) {
+            const isMfPair =
+              (prev.hasM && entry.set.gender === 'F') ||
+              (prev.hasF && entry.set.gender === 'M');
+            if (isMfPair || !isPack) {
+              const prevEntry = deduped[prev.idx];
+              if (genderRank(entry.set.gender) > genderRank(prevEntry.set.gender)) {
+                deduped[prev.idx] = entry;
+              }
+              if (entry.set.gender === 'M') prev.hasM = true;
+              if (entry.set.gender === 'F') prev.hasF = true;
+              continue;
+            }
+          }
+        }
+
+        const nextIdx = deduped.length;
+        deduped.push(entry);
+        if (sigKey) chosenBySig.set(sigKey, nextIdx);
+        if (nameKey) {
+          chosenByName.set(nameKey, {
+            idx: nextIdx,
+            hasM: entry.set.gender === 'M',
+            hasF: entry.set.gender === 'F',
+          });
+        }
+      }
+    } else {
+      deduped.push(...filtered);
+    }
+
+    const visibleItems = deduped;
+    this.currentFilteredCount = visibleItems.length;
+
+    const totalPages = Math.max(1, Math.ceil(visibleItems.length / this.pageSize));
+    if (this.currentPage > totalPages) this.currentPage = totalPages;
+    if (this.currentPage < 1) this.currentPage = 1;
+
+    // Non-body categories can be removed ("None") on page 1 when browsing a tab
+    if (!isGlobalSearch && this.activeCategory !== 'hd' && this.currentPage === 1) {
+      const currentPart = this.parts.get(this.activeCategory);
       const noneBtn = document.createElement('button');
       noneBtn.type = 'button';
       noneBtn.className = `looks-item looks-item-none${!currentPart ? ' selected' : ''}`;
@@ -524,57 +681,55 @@ export class HabboWardrobeController {
       grid.appendChild(noneBtn);
     }
 
-    if (filtered.length === 0) {
+    if (visibleItems.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'looks-loading';
       empty.textContent = 'No matching clothes found.';
       grid.appendChild(empty);
+      this.opts.footerInfoEl.textContent = '0 items';
+      this.opts.pagerEl.style.display = 'none';
       return;
     }
 
-    this.appendMoreGridItems(60);
-  }
-
-  private appendMoreGridItems(batchSize: number): void {
-    const st = this.setTypeMap.get(this.activeCategory);
-    if (!st) return;
-    if (this.renderedCount >= this.currentFilteredSets.length) return;
-
-    const grid = this.opts.gridEl;
-    const obs = this.ensureObserver();
-    const meta = this.getCategoryMeta(this.activeCategory);
-    const currentPart = this.parts.get(this.activeCategory);
-
-    const end = Math.min(this.currentFilteredSets.length, this.renderedCount + batchSize);
+    const startIdx = (this.currentPage - 1) * this.pageSize;
+    const endIdx = Math.min(visibleItems.length, startIdx + this.pageSize);
     const frag = document.createDocumentFragment();
 
-    for (let i = this.renderedCount; i < end; i++) {
-      const set = this.currentFilteredSets[i];
+    for (let i = startIdx; i < endIdx; i++) {
+      const entry = visibleItems[i];
+      const { catType, catLabel, paletteId, set } = entry;
+      const currentPart = this.parts.get(catType);
       const isSelected = currentPart?.id === set.id;
+      const displayName = set.name || `${catLabel} #${set.id}`;
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `looks-item${isSelected ? ' selected' : ''}`;
-      btn.title = `${meta.label} #${set.id}${set.club > 0 ? ' (HC)' : ''}`;
+      btn.dataset.partKey = `${catType}-${set.id}`;
+      btn.title = `${displayName} (${catLabel} #${set.id})${set.club > 0 ? ' [HC]' : ''}`;
 
       const colors = isSelected && currentPart?.colors.length
         ? currentPart.colors
-        : this.getDefaultColorIds(st.paletteId, set.colorCount);
-      const fig =
-        colors.length > 0
-          ? `${this.activeCategory}-${set.id}-${colors.join('-')}`
-          : `${this.activeCategory}-${set.id}`;
+        : this.getDefaultColorIds(paletteId, set.colorCount);
 
       const imgWrap = document.createElement('div');
-      imgWrap.className = `looks-item-thumb ${meta.cropClass}`;
+      imgWrap.className = 'looks-item-thumb';
 
       const img = document.createElement('img');
-      img.alt = `${meta.label} ${set.id}`;
-      img.loading = 'lazy';
-      img.dataset.src = toLocalHabboProxyUrl(
-        `https://www.habbo.com/habbo-imaging/avatarimage?figure=${encodeURIComponent(fig)}&direction=2&head_direction=2&size=m`
-      );
-      obs.observe(img);
+      img.alt = displayName;
+      img.decoding = 'async';
+      const iconParams = new URLSearchParams({
+        type: catType,
+        id: set.id,
+        v: '2',
+      });
+      if (colors.length > 0) {
+        iconParams.set('colors', colors.join('-'));
+      }
+      img.src = `/api/habbo/clothing-icon?${iconParams.toString()}`;
+      img.onerror = () => {
+        img.style.opacity = '0.2';
+      };
       imgWrap.appendChild(img);
       btn.appendChild(imgWrap);
 
@@ -587,30 +742,59 @@ export class HabboWardrobeController {
 
       const idLabel = document.createElement('span');
       idLabel.className = 'looks-item-id';
-      idLabel.textContent = set.id;
+      idLabel.textContent = set.name ?? `${catLabel} #${set.id}`;
       btn.appendChild(idLabel);
 
       btn.addEventListener('click', () => {
         this.opts.onClickSfx?.();
-        const existingColors = this.parts.get(this.activeCategory)?.colors ?? [];
-        const fallbackColors = this.getDefaultColorIds(st.paletteId, set.colorCount);
+        let chosenSet = set;
+        if (catType !== 'hd' && (set.gender === 'M' || set.gender === 'F')) {
+          const curGender = this.getCurrentHeadGender();
+          if (set.gender !== curGender) {
+            const exactTwin = set.partSig
+              ? this.setTypeMap
+                  .get(catType)
+                  ?.sets.find(
+                    (s) =>
+                      s.id !== set.id &&
+                      s.partSig === set.partSig &&
+                      (s.gender === curGender || s.gender === 'U')
+                  )
+              : undefined;
+            if (exactTwin) {
+              chosenSet = exactTwin;
+            } else {
+              this.ensureGenderCompatibility(set.gender);
+            }
+          }
+        }
+        const existingColors = this.parts.get(catType)?.colors ?? [];
+        const fallbackColors = this.getDefaultColorIds(paletteId, chosenSet.colorCount);
         const nextColors: string[] = [];
-        for (let c = 0; c < set.colorCount; c++) {
+        for (let c = 0; c < chosenSet.colorCount; c++) {
           nextColors.push(existingColors[c] ?? fallbackColors[c] ?? fallbackColors[0] ?? '1');
         }
-        this.parts.set(this.activeCategory, {
-          type: this.activeCategory,
-          id: set.id,
+        this.parts.set(catType, {
+          type: catType,
+          id: chosenSet.id,
           colors: nextColors,
         });
+        if (catType === 'hd' && (chosenSet.gender === 'M' || chosenSet.gender === 'F')) {
+          this.ensureGenderCompatibility(chosenSet.gender);
+        }
+        this.activeCategory = catType;
         this.linkedUsername = '';
         this.activeColorChannel = 0;
         this.updatePreview();
-        // Update selected class without tearing down scroll position
-        for (const el of Array.from(grid.querySelectorAll('.looks-item.selected'))) {
-          el.classList.remove('selected');
+        this.renderTabs();
+        if (isGlobalSearch) {
+          this.renderGrid();
+        } else {
+          for (const el of Array.from(grid.querySelectorAll('.looks-item.selected'))) {
+            el.classList.remove('selected');
+          }
+          btn.classList.add('selected');
         }
-        btn.classList.add('selected');
         this.renderPalette();
       });
 
@@ -618,7 +802,11 @@ export class HabboWardrobeController {
     }
 
     grid.appendChild(frag);
-    this.renderedCount = end;
+    this.opts.footerInfoEl.textContent = `${startIdx + 1}–${endIdx} of ${visibleItems.length.toLocaleString()}`;
+    this.opts.pagerEl.style.display = totalPages > 1 ? 'inline-flex' : 'none';
+    this.opts.pageInfoEl.textContent = `${this.currentPage} / ${totalPages}`;
+    this.opts.prevBtn.disabled = this.currentPage <= 1;
+    this.opts.nextBtn.disabled = this.currentPage >= totalPages;
   }
 
   private renderPalette(): void {
@@ -676,12 +864,17 @@ export class HabboWardrobeController {
         }
         swatch.classList.add('selected');
         // Also refresh the selected grid item's thumbnail to reflect the new color
-        const selectedBtn = this.opts.gridEl.querySelector('.looks-item.selected img') as HTMLImageElement | null;
+        const selectedBtn = this.opts.gridEl.querySelector(
+          `.looks-item[data-part-key="${this.activeCategory}-${part.id}"] img`
+        ) as HTMLImageElement | null;
         if (selectedBtn) {
-          const fig = `${this.activeCategory}-${part.id}-${part.colors.join('-')}`;
-          selectedBtn.src = toLocalHabboProxyUrl(
-            `https://www.habbo.com/habbo-imaging/avatarimage?figure=${encodeURIComponent(fig)}&direction=2&head_direction=2&size=m`
-          );
+          const iconParams = new URLSearchParams({
+            type: this.activeCategory,
+            id: part.id,
+            colors: part.colors.join('-'),
+            v: '2',
+          });
+          selectedBtn.src = `/api/habbo/clothing-icon?${iconParams.toString()}`;
         }
       });
       frag.appendChild(swatch);
