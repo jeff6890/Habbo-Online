@@ -315,6 +315,7 @@ function sanitizeAction(val: unknown): string {
   if (
     val === 'wav' ||
     val === 'sit' ||
+    val === 'sit_wav' ||
     val === 'lay' ||
     val === 'jump' ||
     val === 'dance' ||
@@ -419,6 +420,7 @@ function broadcast(room: ActiveRoom, data: unknown, excludeId?: string): void {
 }
 
 const FRANK_BOT_ID = 'bot-frank';
+const botRespectLogs = new Set<string>();
 const FRANK_BOT_FIGURE = 'hr-165-45.hd-180-1.ch-255-66.lg-275-66.sh-305-62.ha-1002-66.fa-1201-62';
 const FRANK_INFO_MESSAGES = [
   'Welcome to Hubbo Hotel! Click anywhere on the floor to walk around.',
@@ -658,7 +660,7 @@ async function getFigureData(): Promise<HabboFigureDataResponse> {
   return figureDataInFlight;
 }
 
-function updateLiveAccountInRooms(account: StoredAccount): void {
+function updateLiveAccountInRooms(account: StoredAccount, excludeSelf = false): void {
   for (const room of activeRooms.values()) {
     for (const player of room.players.values()) {
       if (player.accountId === account.id) {
@@ -668,7 +670,7 @@ function updateLiveAccountInRooms(account: StoredAccount): void {
         player.habboUsername = account.habboUsername;
         player.habboFigure = account.habboFigure;
         player.avatarColors = account.avatarColors;
-        broadcast(room, { type: 'player:updated', player });
+        broadcast(room, { type: 'player:updated', player }, excludeSelf ? player.id : undefined);
       }
     }
   }
@@ -788,7 +790,7 @@ async function main(): Promise<void> {
       res.status(404).json({ error: 'Account not found' });
       return;
     }
-    updateLiveAccountInRooms(updated);
+    updateLiveAccountInRooms(updated, true);
     res.json({ user: toPublicAccount(updated) });
   });
 
@@ -875,6 +877,8 @@ async function main(): Promise<void> {
         directions: bundle.directions,
         stateCount: bundle.stateCount,
         frames: bundle.frames,
+        animations: bundle.animations,
+        transitions: bundle.transitions,
         item,
       });
     } catch (err) {
@@ -889,6 +893,7 @@ async function main(): Promise<void> {
     const revision = Number(req.query.revision || 0);
     const dir = Number(req.query.dir || 0);
     const state = Number(req.query.state || 0);
+    const frame = Math.max(0, Math.floor(Number(req.query.frame || 0)));
     const layer = typeof req.query.layer === 'string' ? req.query.layer.trim().toLowerCase() : '';
     if (!classname || !/^[A-Za-z0-9_*-]+$/.test(classname)) {
       res.status(400).send('Invalid classname');
@@ -896,11 +901,13 @@ async function main(): Promise<void> {
     }
     try {
       const bundle = await getFurniSpriteBundle(classname, revision);
-      const exactKey = `${dir}_${state}`;
+      const exactKey = frame > 0 ? `${dir}_${state}_${frame}` : `${dir}_${state}`;
+      const stateBaseKey = `${dir}_${state}`;
       const fallbackDirKey = `${dir}_0`;
       const firstDir = bundle.directions[0] ?? 0;
       const pick = (map: Map<string, Buffer>) =>
         map.get(exactKey) ??
+        map.get(stateBaseKey) ??
         map.get(fallbackDirKey) ??
         map.get(`${firstDir}_${state}`) ??
         map.get(`${firstDir}_0`);
@@ -909,14 +916,33 @@ async function main(): Promise<void> {
       if (layer.startsWith('band_')) {
         const bandNum = Number(layer.slice(5));
         if (Number.isFinite(bandNum)) {
-          const bMap = bundle.bandPngBuffers.get(exactKey) ?? bundle.bandPngBuffers.get(fallbackDirKey);
+          const bMap =
+            bundle.bandPngBuffers.get(exactKey) ??
+            bundle.bandPngBuffers.get(stateBaseKey) ??
+            bundle.bandPngBuffers.get(fallbackDirKey);
           buf = bMap?.get(bandNum);
         }
+      } else if (layer === 'glow') {
+        buf =
+          bundle.glowPngBuffers.get(exactKey) ??
+          bundle.glowPngBuffers.get(stateBaseKey) ??
+          bundle.glowPngBuffers.get(fallbackDirKey);
+      } else if (layer === 'base') {
+        buf =
+          bundle.basePngBuffers.get(exactKey) ??
+          bundle.basePngBuffers.get(stateBaseKey) ??
+          bundle.basePngBuffers.get(fallbackDirKey) ??
+          pick(bundle.pngBuffers) ??
+          bundle.pngBuffers.values().next().value;
       } else if (layer === 'front') {
-        buf = bundle.frontPngBuffers.get(exactKey) ?? bundle.frontPngBuffers.get(fallbackDirKey);
+        buf =
+          bundle.frontPngBuffers.get(exactKey) ??
+          bundle.frontPngBuffers.get(stateBaseKey) ??
+          bundle.frontPngBuffers.get(fallbackDirKey);
       } else if (layer === 'back') {
         buf =
           bundle.backPngBuffers.get(exactKey) ??
+          bundle.backPngBuffers.get(stateBaseKey) ??
           bundle.backPngBuffers.get(fallbackDirKey) ??
           pick(bundle.pngBuffers) ??
           bundle.pngBuffers.values().next().value;
@@ -957,7 +983,7 @@ async function main(): Promise<void> {
     const dir = Math.min(8, Math.max(1, Number(req.query.direction) || 2));
     const headDir = Math.min(8, Math.max(1, Number(req.query.head_direction) || dir));
     const rawAction = typeof req.query.action === 'string' ? req.query.action.trim() : '';
-    const allowedActions = new Set(['', 'std', 'wlk', 'wav', 'wlk,wav', 'sit', 'lay']);
+    const allowedActions = new Set(['', 'std', 'wlk', 'wav', 'wlk,wav', 'sit', 'sit,wav', 'lay']);
     const action = allowedActions.has(rawAction) ? rawAction : '';
     const frame = Math.min(7, Math.max(0, Number(req.query.frame) || 0));
     const rawGesture = typeof req.query.gesture === 'string' ? req.query.gesture.trim() : 'nrm';
@@ -972,7 +998,7 @@ async function main(): Promise<void> {
     params.set('direction', String(dir));
     params.set('head_direction', String(headDir));
     params.set('action', action);
-    if (action === 'wlk' || action === 'wav' || action === 'wlk,wav') {
+    if (action === 'wlk' || action === 'wav' || action === 'wlk,wav' || action === 'sit,wav') {
       params.set('frame', String(frame));
     }
     params.set('gesture', gesture);
@@ -1446,6 +1472,41 @@ async function main(): Promise<void> {
       res.status(401).json({ error: 'Sign in required to give respect' });
       return;
     }
+    const targetBotId =
+      typeof req.body?.targetBotId === 'string' ? req.body.targetBotId.trim() : '';
+    if (targetBotId) {
+      let botFound: { room: ActiveRoom; player: PlayerState } | null = null;
+      for (const room of activeRooms.values()) {
+        const p = room.players.get(targetBotId);
+        if (p && p.isBot) {
+          botFound = { room, player: p };
+          break;
+        }
+      }
+      if (!botFound) {
+        res.status(404).json({ error: 'Bot not found' });
+        return;
+      }
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const logKey = `${account.id}:${targetBotId}:${dateStr}`;
+      if (botRespectLogs.has(logKey)) {
+        res.json({
+          ok: false,
+          error: 'Respect limit reached for today',
+          respectsReceived: botFound.player.respectsReceived,
+        });
+        return;
+      }
+      botRespectLogs.add(logKey);
+      botFound.player.respectsReceived += 1;
+      broadcast(botFound.room, {
+        type: 'player:updated',
+        player: botFound.player,
+      });
+      res.json({ ok: true, respectsReceived: botFound.player.respectsReceived });
+      return;
+    }
+
     const targetAccountId =
       typeof req.body?.targetAccountId === 'string' ? req.body.targetAccountId : '';
     if (!targetAccountId || targetAccountId === account.id) {
@@ -1691,7 +1752,7 @@ async function main(): Promise<void> {
               player.facing = furniDirToFacing(f.dir);
               break;
             } else if (f.canSit) {
-              nextAction = 'sit';
+              nextAction = player.action === 'sit_wav' ? 'sit_wav' : 'sit';
               player.facing = furniDirToFacing(f.dir);
               break;
             }

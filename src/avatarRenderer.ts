@@ -1200,7 +1200,7 @@ export function buildHabboAvatarUrl(
   dir: FacingDir,
   walking: boolean,
   walkFrame = 0,
-  action: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
+  action: 'sit' | 'sit_wav' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
   actionFrame = 0,
   headDelta: -1 | 0 | 1 = 0,
   blink = false,
@@ -1224,6 +1224,11 @@ export function buildHabboAvatarUrl(
     const gesture = talking ? 'spk' : 'sml';
     return `https://www.habbo.com/habbo-imaging/avatarimage?${identityParam}&direction=${habboDir}&head_direction=${headDir}&action=wav&frame=${f}&gesture=${gesture}&size=m`;
   }
+  if (action === 'sit_wav') {
+    const f = ((actionFrame % 2) + 2) % 2;
+    const gesture = talking ? 'spk' : 'sml';
+    return `https://www.habbo.com/habbo-imaging/avatarimage?${identityParam}&direction=${habboDir}&head_direction=${headDir}&action=sit,wav&frame=${f}&gesture=${gesture}&size=m`;
+  }
   if (action === 'wlk_wav') {
     const f = ((actionFrame % 2) + 2) % 2;
     return `https://www.habbo.com/habbo-imaging/avatarimage?${identityParam}&direction=${habboDir}&head_direction=${headDir}&action=wlk,wav&frame=${f}&gesture=sml&size=m`;
@@ -1238,7 +1243,7 @@ export function getHabboTextureKey(
   dir: FacingDir,
   walking: boolean,
   walkFrame = 0,
-  action: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
+  action: 'sit' | 'sit_wav' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
   actionFrame = 0,
   headDelta: -1 | 0 | 1 = 0,
   blink = false,
@@ -1255,7 +1260,7 @@ export function getHabboTextureKey(
     const frame = ((walkFrame % HABBO_WALK_FRAME_COUNT) + HABBO_WALK_FRAME_COUNT) % HABBO_WALK_FRAME_COUNT;
     return `habbo_${id}_walk_d${dir}_f${frame}${hdSuffix}${talkSuffix}`;
   }
-  if (action === 'wav' || action === 'wlk_wav') {
+  if (action === 'wav' || action === 'sit_wav' || action === 'wlk_wav') {
     const f = ((actionFrame % 2) + 2) % 2;
     return `habbo_${id}_${action}_d${dir}_f${f}${hdSuffix}${talkSuffix}`;
   }
@@ -1384,7 +1389,7 @@ async function loadSingleHabboSprite(
   dir: FacingDir,
   walking: boolean,
   walkFrame = 0,
-  action: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
+  action: 'sit' | 'sit_wav' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
   actionFrame = 0,
   headDelta: -1 | 0 | 1 = 0,
   blink = false,
@@ -1406,6 +1411,13 @@ export async function ensureHabboActionSprite(
     const results = await Promise.all([
       loadSingleHabboSprite(scene, look, dir, false, 0, 'wav', 0),
       loadSingleHabboSprite(scene, look, dir, false, 0, 'wav', 1),
+    ]);
+    return results.some(Boolean);
+  }
+  if (action === 'sit_wav') {
+    const results = await Promise.all([
+      loadSingleHabboSprite(scene, look, dir, false, 0, 'sit_wav', 0),
+      loadSingleHabboSprite(scene, look, dir, false, 0, 'sit_wav', 1),
     ]);
     return results.some(Boolean);
   }
@@ -1472,7 +1484,7 @@ export function ensureHabboSingleSprite(
   dir: FacingDir,
   walking: boolean,
   walkFrame = 0,
-  action: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
+  action: 'sit' | 'sit_wav' | 'lay' | 'wav' | 'wlk_wav' | '' = '',
   actionFrame = 0,
   headDelta: -1 | 0 | 1 = 0,
   blink = false,

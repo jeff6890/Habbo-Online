@@ -25,7 +25,15 @@ export interface FurniSpriteFrameInfo {
   width: number;
   height: number;
   hasFrontLayer?: boolean;
+  hasGlowLayer?: boolean;
   depthBands?: number[];
+}
+
+export interface FurniAnimMeta {
+  frameCount: number;
+  frameMs: number;
+  loop: boolean;
+  transitionTo?: number;
 }
 
 export interface FurniSpriteBundle {
@@ -34,7 +42,11 @@ export interface FurniSpriteBundle {
   directions: number[];
   stateCount: number;
   frames: Record<string, FurniSpriteFrameInfo>;
+  animations: Record<string, FurniAnimMeta>;
+  transitions: Record<string, number>;
   pngBuffers: Map<string, Buffer>;
+  basePngBuffers: Map<string, Buffer>;
+  glowPngBuffers: Map<string, Buffer>;
   backPngBuffers: Map<string, Buffer>;
   frontPngBuffers: Map<string, Buffer>;
   bandPngBuffers: Map<string, Map<number, Buffer>>;
@@ -466,6 +478,21 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
   const layerZ = new Map<number, number>();
   const dirLayerZ = new Map<number, Map<number, number>>();
 
+  const layerInvisible = new Set<number>();
+  interface ParsedAnimLayer {
+    frameRepeat: number;
+    loopCount: number;
+    frames: number[];
+  }
+  interface ParsedAnim {
+    id: number;
+    transitionTo?: number;
+    layers: Map<number, ParsedAnimLayer>;
+  }
+  const parsedAnims = new Map<number, ParsedAnim>();
+  const animations: Record<string, FurniAnimMeta> = {};
+  const transitions: Record<string, number> = {};
+
   const vis64Match = visXml.match(/<visualization\s+[^>]*size="64"[^>]*>([\s\S]*?)<\/visualization>/i);
   if (vis64Match) {
     const visBlock = vis64Match[1];
@@ -484,6 +511,8 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
         if (ink) layerInk.set(lid, ink);
         const zStr = readAttr(lm[1], 'z');
         if (zStr) layerZ.set(lid, Number(zStr) || 0);
+        const tag = readAttr(lm[1], 'tag').toLowerCase();
+        if (tag === 'invisible') layerInvisible.add(lid);
       }
     }
 
@@ -506,14 +535,98 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
       }
     }
 
-    const animRe = /<animation\s+id="(\d+)"/gi;
-    let maxAnim = 0;
+    const animBlockRe = /<animation\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/animation>)/gi;
+    let maxStateAnim = 0;
     let anm: RegExpExecArray | null;
-    while ((anm = animRe.exec(visBlock)) !== null) {
-      const aid = Number(anm[1]);
-      if (aid > maxAnim) maxAnim = aid;
+    while ((anm = animBlockRe.exec(visBlock)) !== null) {
+      const animAttrs = anm[1];
+      const animBody = anm[2] ?? '';
+      const aid = Number(readAttr(animAttrs, 'id') || '0');
+      const transAttr = readAttr(animAttrs, 'transitionTo');
+      const transitionTo = transAttr !== '' && Number.isFinite(Number(transAttr)) ? Number(transAttr) : undefined;
+      const isTransition = transitionTo !== undefined || aid >= 100;
+      if (!isTransition && aid > maxStateAnim) {
+        maxStateAnim = aid;
+      }
+
+      const layers = new Map<number, ParsedAnimLayer>();
+      const animLayerRe = /<animationLayer\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/animationLayer>)/gi;
+      let alm: RegExpExecArray | null;
+      while ((alm = animLayerRe.exec(animBody)) !== null) {
+        const lAttrs = alm[1];
+        const lBody = alm[2] ?? '';
+        const lid = Number(readAttr(lAttrs, 'id') || '0');
+        const repAttr = readAttr(lAttrs, 'frameRepeat');
+        const frameRepeat = repAttr !== '' && Number(repAttr) > 0 ? Math.max(1, Number(repAttr)) : 1;
+        const loopAttr = readAttr(lAttrs, 'loopCount');
+        const loopCount = loopAttr !== '' && Number.isFinite(Number(loopAttr)) ? Number(loopAttr) : -1;
+
+        const seqMatch = lBody.match(/<frameSequence>([\s\S]*?)<\/frameSequence>/i);
+        const seqFrames: number[] = [];
+        if (seqMatch) {
+          const frameRe = /<frame\s+[^>]*id="(\d+)"[^>]*\/?>/gi;
+          let fm: RegExpExecArray | null;
+          while ((fm = frameRe.exec(seqMatch[1])) !== null) {
+            seqFrames.push(Number(fm[1]));
+          }
+        }
+        layers.set(lid, { frameRepeat, loopCount, frames: seqFrames });
+      }
+
+      parsedAnims.set(aid, { id: aid, transitionTo, layers });
+      if (transitionTo !== undefined) {
+        transitions[String(transitionTo)] = aid;
+      }
     }
-    stateCount = Math.min(6, maxAnim + 1);
+    stateCount = Math.min(12, maxStateAnim + 1);
+  }
+
+  const isGateName = /\b(gate|door|barrier|hatch|portal)\b|gate|door/i.test(classname);
+  const animIdsToRender: number[] = [];
+  for (let s = 0; s < stateCount; s++) {
+    animIdsToRender.push(s);
+  }
+  for (const [aid, pAnim] of parsedAnims.entries()) {
+    if (pAnim.transitionTo !== undefined && !animIdsToRender.includes(aid)) {
+      animIdsToRender.push(aid);
+    }
+  }
+
+  const MAX_ANIM_FRAMES = 20;
+  for (const aid of animIdsToRender) {
+    const pAnim = parsedAnims.get(aid);
+    if (!pAnim) {
+      animations[String(aid)] = { frameCount: 1, frameMs: 120, loop: false };
+      continue;
+    }
+    let maxLen = 1;
+    let minRepeat = 99;
+    let anyLoopInfinite = false;
+    let anyLoopOnce = false;
+    for (const [lid, lData] of pAnim.layers.entries()) {
+      if (layerInvisible.has(lid)) continue;
+      if (lData.frames.length > maxLen) {
+        maxLen = lData.frames.length;
+      }
+      if (lData.frames.length > 1) {
+        if (lData.frameRepeat < minRepeat) minRepeat = lData.frameRepeat;
+        if (lData.loopCount === 0) anyLoopInfinite = true;
+        else if (lData.loopCount >= 1) anyLoopOnce = true;
+      }
+    }
+    const frameCount = Math.min(MAX_ANIM_FRAMES, Math.max(1, maxLen));
+    const frameMs = Math.max(60, Math.min(400, (minRepeat < 99 ? minRepeat : 2) * 60));
+    const isTransition = pAnim.transitionTo !== undefined;
+    const loop =
+      !isTransition &&
+      frameCount > 1 &&
+      (anyLoopInfinite || (!anyLoopOnce && !isGateName));
+    animations[String(aid)] = {
+      frameCount,
+      frameMs,
+      loop,
+      ...(pAnim.transitionTo !== undefined ? { transitionTo: pAnim.transitionTo } : {}),
+    };
   }
 
   if (directionsSet.size === 0) {
@@ -529,6 +642,8 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
   const directions = Array.from(directionsSet).sort((a, b) => a - b);
   const frames: Record<string, FurniSpriteFrameInfo> = {};
   const pngBuffers = new Map<string, Buffer>();
+  const basePngBuffers = new Map<string, Buffer>();
+  const glowPngBuffers = new Map<string, Buffer>();
   const backPngBuffers = new Map<string, Buffer>();
   const frontPngBuffers = new Map<string, Buffer>();
   const bandPngBuffers = new Map<string, Map<number, Buffer>>();
@@ -571,10 +686,19 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
           const da = out[dIdx + 3] / 255;
 
           if (dl.additive) {
-            out[dIdx] = Math.min(255, Math.round(out[dIdx] + sr * sa));
-            out[dIdx + 1] = Math.min(255, Math.round(out[dIdx + 1] + sg * sa));
-            out[dIdx + 2] = Math.min(255, Math.round(out[dIdx + 2] + sb * sa));
-            out[dIdx + 3] = Math.min(255, Math.round(Math.max(da, sa) * 255));
+            const addR = sr * sa;
+            const addG = sg * sa;
+            const addB = sb * sa;
+            const lum = Math.max(addR, addG, addB);
+            if (lum < 0.5) continue;
+            const newA = Math.min(1, Math.max(da, lum / 255));
+            const dstR = out[dIdx] * da;
+            const dstG = out[dIdx + 1] * da;
+            const dstB = out[dIdx + 2] * da;
+            out[dIdx] = Math.min(255, Math.round((dstR + addR) / newA));
+            out[dIdx + 1] = Math.min(255, Math.round((dstG + addG) / newA));
+            out[dIdx + 2] = Math.min(255, Math.round((dstB + addB) / newA));
+            out[dIdx + 3] = Math.round(newA * 255);
           } else {
             const outA = sa + da * (1 - sa);
             if (outA > 0) {
@@ -590,136 +714,255 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
     return encodeRgbaToPng(outW, outH, out);
   };
 
+  const renderGlowLayersToPng = (
+    layers: {
+      bmp: SwfBitmap;
+      dx: number;
+      dy: number;
+      flipH: boolean;
+      alphaMul: number;
+      additive: boolean;
+      z: number;
+      order: number;
+    }[],
+    minX: number,
+    minY: number,
+    outW: number,
+    outH: number
+  ): Buffer | null => {
+    const out = new Uint8Array(outW * outH * 4);
+    let hasVisiblePixel = false;
+    for (const dl of layers) {
+      const bw = dl.bmp.width;
+      const bh = dl.bmp.height;
+      const ox = dl.dx - minX;
+      const oy = dl.dy - minY;
+      for (let y = 0; y < bh; y++) {
+        for (let x = 0; x < bw; x++) {
+          const sx = dl.flipH ? bw - 1 - x : x;
+          const sIdx = (y * bw + sx) * 4;
+          const saRaw = dl.bmp.rgba[sIdx + 3];
+          if (saRaw === 0) continue;
+          const sa = (saRaw * dl.alphaMul) / 255;
+          const addR = Math.round(dl.bmp.rgba[sIdx] * sa);
+          const addG = Math.round(dl.bmp.rgba[sIdx + 1] * sa);
+          const addB = Math.round(dl.bmp.rgba[sIdx + 2] * sa);
+          if (addR === 0 && addG === 0 && addB === 0) continue;
+          hasVisiblePixel = true;
+          const dIdx = ((oy + y) * outW + (ox + x)) * 4;
+          out[dIdx] = Math.min(255, out[dIdx] + addR);
+          out[dIdx + 1] = Math.min(255, out[dIdx + 1] + addG);
+          out[dIdx + 2] = Math.min(255, out[dIdx + 2] + addB);
+          out[dIdx + 3] = 255;
+        }
+      }
+    }
+    return hasVisiblePixel ? encodeRgbaToPng(outW, outH, out) : null;
+  };
+
   for (const dir of directions) {
     const dirZOverrides = dirLayerZ.get(dir);
-    for (let state = 0; state < stateCount; state++) {
-      // Collect layers: shadow ('sd') first, then a..layerCount sorted by z
-      const drawLayers: {
-        bmp: SwfBitmap;
-        dx: number;
-        dy: number;
-        flipH: boolean;
-        alphaMul: number;
-        additive: boolean;
-        z: number;
-        order: number;
-      }[] = [];
+    for (const state of animIdsToRender) {
+      const pAnim = parsedAnims.get(state);
+      const animMeta = animations[String(state)] ?? { frameCount: 1, frameMs: 120, loop: false };
+      for (let frameIdx = 0; frameIdx < animMeta.frameCount; frameIdx++) {
+        // Collect layers: shadow ('sd') first, then a..layerCount sorted by z
+        const drawLayers: {
+          bmp: SwfBitmap;
+          dx: number;
+          dy: number;
+          flipH: boolean;
+          alphaMul: number;
+          additive: boolean;
+          z: number;
+          order: number;
+        }[] = [];
 
-      const sdName = `${baseName}_64_sd_${dir}_0`;
-      const sdMeta = assetMap.get(sdName);
-      const sdSrc = sdMeta?.source ? bitmapsByAssetName.get(sdMeta.source) : bitmapsByAssetName.get(sdName);
-      if (sdSrc && sdMeta) {
-        drawLayers.push({
-          bmp: sdSrc,
-          dx: sdMeta.flipH ? sdMeta.x - sdSrc.width + 1 : -sdMeta.x,
-          dy: -sdMeta.y,
-          flipH: sdMeta.flipH,
-          alphaMul: 0.25,
-          additive: false,
-          z: -1e9,
-          order: -1,
-        });
-      }
+        const sdName = `${baseName}_64_sd_${dir}_0`;
+        const sdMeta = assetMap.get(sdName);
+        const sdSrc = sdMeta?.source ? bitmapsByAssetName.get(sdMeta.source) : bitmapsByAssetName.get(sdName);
+        if (sdSrc && sdMeta) {
+          drawLayers.push({
+            bmp: sdSrc,
+            dx: sdMeta.flipH ? sdMeta.x - sdSrc.width + 1 : -sdMeta.x,
+            dy: -sdMeta.y,
+            flipH: sdMeta.flipH,
+            alphaMul: 0.25,
+            additive: false,
+            z: -1e9,
+            order: -1,
+          });
+        }
 
-      for (let li = 0; li < layerCount; li++) {
-        const letter = layerLetters[li];
-        if (!letter) break;
-        const candidateNames = [
-          `${baseName}_64_${letter}_${dir}_${state}`,
-          `${baseName}_64_${letter}_${dir}_0`,
-        ];
-        let meta: AssetMeta | undefined;
-        let bmp: SwfBitmap | undefined;
-        for (const cname of candidateNames) {
-          const m = assetMap.get(cname);
-          const srcName = m?.source ?? cname;
-          const b = bitmapsByAssetName.get(srcName);
-          if (b) {
-            meta = m ?? { name: cname, x: Math.round(b.width / 2), y: b.height - 8, flipH: false };
-            bmp = b;
-            break;
+        let visibleNonInvisibleCount = 0;
+        for (let li = 0; li < layerCount; li++) {
+          const letter = layerLetters[li];
+          if (!letter) break;
+          const isInvis = layerInvisible.has(li);
+          const animLayer = pAnim?.layers.get(li);
+
+          let meta: AssetMeta | undefined;
+          let bmp: SwfBitmap | undefined;
+          if (animLayer && animLayer.frames.length > 0) {
+            const mappedFrame = animLayer.frames[frameIdx % animLayer.frames.length];
+            const cname = `${baseName}_64_${letter}_${dir}_${mappedFrame}`;
+            const m = assetMap.get(cname);
+            const srcName = m?.source ?? cname;
+            const b = bitmapsByAssetName.get(srcName);
+            if (b) {
+              meta = m ?? { name: cname, x: Math.round(b.width / 2), y: b.height - 8, flipH: false };
+              bmp = b;
+            }
+          } else if (!animLayer) {
+            const candidateNames = [
+              `${baseName}_64_${letter}_${dir}_${state}`,
+              `${baseName}_64_${letter}_${dir}_0`,
+            ];
+            for (const cname of candidateNames) {
+              const m = assetMap.get(cname);
+              const srcName = m?.source ?? cname;
+              const b = bitmapsByAssetName.get(srcName);
+              if (b) {
+                meta = m ?? { name: cname, x: Math.round(b.width / 2), y: b.height - 8, flipH: false };
+                bmp = b;
+                break;
+              }
+            }
+          }
+          if (!bmp || !meta) continue;
+          if (!isInvis) visibleNonInvisibleCount++;
+          const z = dirZOverrides?.get(li) ?? layerZ.get(li) ?? 0;
+          drawLayers.push({
+            bmp,
+            dx: meta.flipH ? meta.x - bmp.width + 1 : -meta.x,
+            dy: -meta.y,
+            flipH: meta.flipH,
+            alphaMul: isInvis ? 0.25 : 1,
+            additive: layerInk.get(li) === 'ADD',
+            z,
+            order: li,
+          });
+        }
+
+        // Keep invisible clickable base pad when an off-state (like Fire Gate) has no other layers
+        if (visibleNonInvisibleCount === 0 && drawLayers.length === 0) {
+          drawLayers.push({
+            bmp: {
+              width: 64,
+              height: 32,
+              rgba: (() => {
+                const buf = new Uint8Array(64 * 32 * 4);
+                for (let y = 0; y < 32; y++) {
+                  for (let x = 0; x < 64; x++) {
+                    const dist = Math.abs(x - 32) / 30 + Math.abs(y - 16) / 15;
+                    if (dist <= 1) {
+                      const idx = (y * 64 + x) * 4;
+                      buf[idx] = 255;
+                      buf[idx + 1] = 255;
+                      buf[idx + 2] = 255;
+                      buf[idx + 3] = dist > 0.9 ? 110 : 32;
+                    }
+                  }
+                }
+                return buf;
+              })(),
+            },
+            dx: -32,
+            dy: -16,
+            flipH: false,
+            alphaMul: 1,
+            additive: false,
+            z: 0,
+            order: 0,
+          });
+        }
+
+        if (drawLayers.length === 0) continue;
+        drawLayers.sort((a, b) => a.z - b.z || a.order - b.order);
+
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const dl of drawLayers) {
+          if (dl.dx < minX) minX = dl.dx;
+          if (dl.dy < minY) minY = dl.dy;
+          if (dl.dx + dl.bmp.width > maxX) maxX = dl.dx + dl.bmp.width;
+          if (dl.dy + dl.bmp.height > maxY) maxY = dl.dy + dl.bmp.height;
+        }
+
+        const outW = Math.max(1, maxX - minX);
+        const outH = Math.max(1, maxY - minY);
+        if (outW > 512 || outH > 512) continue;
+
+        const hasBackNonShadow = drawLayers.some((dl) => dl.order >= 0 && dl.z < 500);
+        const hasFrontNonShadow = drawLayers.some((dl) => dl.order >= 0 && dl.z >= 500);
+        const hasFrontLayer = hasBackNonShadow && hasFrontNonShadow;
+
+        const additiveLayers = drawLayers.filter((dl) => dl.additive);
+        const nonAdditiveLayers = drawLayers.filter((dl) => !dl.additive);
+        const glowPng =
+          additiveLayers.length > 0
+            ? renderGlowLayersToPng(additiveLayers, minX, minY, outW, outH)
+            : null;
+        const hasGlowLayer = glowPng !== null;
+
+        const bandSourceLayers = hasGlowLayer ? nonAdditiveLayers : drawLayers;
+        const bandGroups = new Map<number, typeof drawLayers>();
+        for (const dl of bandSourceLayers) {
+          let band = 0;
+          if (dl.order >= 0) {
+            const slot = Math.max(0, Math.floor((dl.z + 200) / 1000));
+            const relZ = dl.z - slot * 1000;
+            band = slot * 10 + (relZ >= 20 ? 5 : 0);
+          }
+          let arr = bandGroups.get(band);
+          if (!arr) {
+            arr = [];
+            bandGroups.set(band, arr);
+          }
+          arr.push(dl);
+        }
+        const depthBands = Array.from(bandGroups.keys()).sort((a, b) => a - b);
+
+        const frameMetaObj: FurniSpriteFrameInfo = {
+          anchorX: -minX,
+          anchorY: -minY,
+          width: outW,
+          height: outH,
+          ...(hasFrontLayer ? { hasFrontLayer: true } : {}),
+          ...(hasGlowLayer ? { hasGlowLayer: true } : {}),
+          ...(depthBands.length > 1 ? { depthBands } : {}),
+        };
+        const fullPng = renderLayersToPng(drawLayers, minX, minY, outW, outH);
+        const basePng = hasGlowLayer && glowPng ? renderLayersToPng(nonAdditiveLayers, minX, minY, outW, outH) : null;
+        const backPng = hasFrontLayer ? renderLayersToPng(drawLayers.filter((dl) => dl.order < 0 || dl.z < 500), minX, minY, outW, outH) : null;
+        const frontPng = hasFrontLayer ? renderLayersToPng(drawLayers.filter((dl) => dl.order >= 0 && dl.z >= 500), minX, minY, outW, outH) : null;
+        const bMap = depthBands.length > 1 ? new Map<number, Buffer>() : null;
+        if (bMap) {
+          for (const band of depthBands) {
+            bMap.set(band, renderLayersToPng(bandGroups.get(band)!, minX, minY, outW, outH));
           }
         }
-        if (!bmp || !meta) continue;
-        const z = dirZOverrides?.get(li) ?? layerZ.get(li) ?? 0;
-        drawLayers.push({
-          bmp,
-          dx: meta.flipH ? meta.x - bmp.width + 1 : -meta.x,
-          dy: -meta.y,
-          flipH: meta.flipH,
-          alphaMul: 1,
-          additive: layerInk.get(li) === 'ADD',
-          z,
-          order: li,
-        });
-      }
 
-      if (drawLayers.length === 0) continue;
-      drawLayers.sort((a, b) => a.z - b.z || a.order - b.order);
-
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      for (const dl of drawLayers) {
-        if (dl.dx < minX) minX = dl.dx;
-        if (dl.dy < minY) minY = dl.dy;
-        if (dl.dx + dl.bmp.width > maxX) maxX = dl.dx + dl.bmp.width;
-        if (dl.dy + dl.bmp.height > maxY) maxY = dl.dy + dl.bmp.height;
-      }
-
-      const outW = Math.max(1, maxX - minX);
-      const outH = Math.max(1, maxY - minY);
-      if (outW > 512 || outH > 512) continue;
-
-      const hasBackNonShadow = drawLayers.some((dl) => dl.order >= 0 && dl.z < 500);
-      const hasFrontNonShadow = drawLayers.some((dl) => dl.order >= 0 && dl.z >= 500);
-      const hasFrontLayer = hasBackNonShadow && hasFrontNonShadow;
-
-      // Compute exact Habbo depth bands per tile slot so chairs/sofas sort accurately in ALL directions:
-      // Each tile slot is 1000 z units apart (slot = floor((z + 200) / 1000)).
-      // Layers with relZ >= 20 within a slot sit in front of the avatar on that tile (band = slot*10 + 5);
-      // layers with relZ < 20 sit behind the avatar on that tile (band = slot*10 + 0).
-      const bandGroups = new Map<number, typeof drawLayers>();
-      for (const dl of drawLayers) {
-        let band = 0;
-        if (dl.order >= 0) {
-          const slot = Math.max(0, Math.floor((dl.z + 200) / 1000));
-          const relZ = dl.z - slot * 1000;
-          band = slot * 10 + (relZ >= 20 ? 5 : 0);
+        const storeKeys = frameIdx === 0
+          ? [`${dir}_${state}`, `${dir}_${state}_0`]
+          : [`${dir}_${state}_${frameIdx}`];
+        for (const key of storeKeys) {
+          frames[key] = frameMetaObj;
+          pngBuffers.set(key, fullPng);
+          if (hasGlowLayer && glowPng && basePng) {
+            glowPngBuffers.set(key, glowPng);
+            basePngBuffers.set(key, basePng);
+          }
+          if (hasFrontLayer && backPng && frontPng) {
+            backPngBuffers.set(key, backPng);
+            frontPngBuffers.set(key, frontPng);
+          }
+          if (bMap) {
+            bandPngBuffers.set(key, bMap);
+          }
         }
-        let arr = bandGroups.get(band);
-        if (!arr) {
-          arr = [];
-          bandGroups.set(band, arr);
-        }
-        arr.push(dl);
-      }
-      const depthBands = Array.from(bandGroups.keys()).sort((a, b) => a - b);
-
-      const key = `${dir}_${state}`;
-      frames[key] = {
-        anchorX: -minX,
-        anchorY: -minY,
-        width: outW,
-        height: outH,
-        ...(hasFrontLayer ? { hasFrontLayer: true } : {}),
-        ...(depthBands.length > 1 ? { depthBands } : {}),
-      };
-      pngBuffers.set(key, renderLayersToPng(drawLayers, minX, minY, outW, outH));
-      if (hasFrontLayer) {
-        const backLayers = drawLayers.filter((dl) => dl.order < 0 || dl.z < 500);
-        const frontLayers = drawLayers.filter((dl) => dl.order >= 0 && dl.z >= 500);
-        backPngBuffers.set(key, renderLayersToPng(backLayers, minX, minY, outW, outH));
-        frontPngBuffers.set(key, renderLayersToPng(frontLayers, minX, minY, outW, outH));
-      }
-      if (depthBands.length > 1) {
-        const bMap = new Map<number, Buffer>();
-        for (const band of depthBands) {
-          const bLayers = bandGroups.get(band)!;
-          bMap.set(band, renderLayersToPng(bLayers, minX, minY, outW, outH));
-        }
-        bandPngBuffers.set(key, bMap);
       }
     }
   }
@@ -730,7 +973,11 @@ function parseSwfBundle(classname: string, revision: number, rawSwf: Buffer): Fu
     directions,
     stateCount,
     frames,
+    animations,
+    transitions,
     pngBuffers,
+    basePngBuffers,
+    glowPngBuffers,
     backPngBuffers,
     frontPngBuffers,
     bandPngBuffers,
@@ -788,7 +1035,11 @@ export async function getFurniSpriteBundle(
         directions: [0],
         stateCount: 1,
         frames,
+        animations: {},
+        transitions: {},
         pngBuffers,
+        basePngBuffers: new Map<string, Buffer>(),
+        glowPngBuffers: new Map<string, Buffer>(),
         backPngBuffers: new Map<string, Buffer>(),
         frontPngBuffers: new Map<string, Buffer>(),
         bandPngBuffers: new Map<string, Map<number, Buffer>>(),

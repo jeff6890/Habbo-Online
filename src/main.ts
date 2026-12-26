@@ -88,7 +88,9 @@ async function bootstrap(): Promise<void> {
   const sidebarPingText = document.getElementById('sidebar-ping-text') as HTMLSpanElement;
   const sidebarAvatarTrigger = document.getElementById('sidebar-avatar-trigger') as HTMLDivElement;
   const sidebarAvatarImg = document.getElementById('sidebar-avatar-img') as HTMLImageElement;
+  const sidebarMottoBox = document.getElementById('sidebar-motto-box') as HTMLDivElement;
   const sidebarMotto = document.getElementById('sidebar-motto') as HTMLSpanElement;
+  const sidebarMottoInput = document.getElementById('sidebar-motto-input') as HTMLInputElement;
   const sidebarAccountTitle = document.getElementById('sidebar-account-title') as HTMLDivElement;
   const sidebarAccountSub = document.getElementById('sidebar-account-sub') as HTMLDivElement;
   const chatDock = document.getElementById('chat-dock') as HTMLDivElement;
@@ -143,8 +145,10 @@ async function bootstrap(): Promise<void> {
   const avatarMenuDanceBackBtn = document.getElementById('avatar-menu-dance-back') as HTMLButtonElement;
   const avatarMenuRemoteActions = document.getElementById('avatar-menu-remote-actions') as HTMLDivElement;
   const avatarMenuWhisperBtn = document.getElementById('avatar-menu-whisper') as HTMLButtonElement;
+  const avatarMenuRespectBtn = document.getElementById('avatar-menu-respect') as HTMLButtonElement;
   const avatarMenuRightsBtn = document.getElementById('avatar-menu-rights') as HTMLButtonElement;
   const avatarMenuBotActions = document.getElementById('avatar-menu-bot-actions') as HTMLDivElement;
+  const avatarMenuBotRespectBtn = document.getElementById('avatar-menu-bot-respect') as HTMLButtonElement;
   const avatarMenuBotFreewalkBtn = document.getElementById('avatar-menu-bot-freewalk') as HTMLButtonElement;
   const avatarMenuBotLookBtn = document.getElementById('avatar-menu-bot-look') as HTMLButtonElement;
   const avatarMenuBotMuteBtn = document.getElementById('avatar-menu-bot-mute') as HTMLButtonElement;
@@ -159,7 +163,11 @@ async function bootstrap(): Promise<void> {
   const whisperClearBtn = document.getElementById('whisper-clear-btn') as HTMLButtonElement;
 
   const furniBar = document.getElementById('furni-bar') as HTMLDivElement;
+  const furniBarIcon = document.getElementById('furni-bar-icon') as HTMLImageElement;
   const furniBarName = document.getElementById('furni-bar-name') as HTMLSpanElement;
+  const furniPanelSubdivider = document.getElementById('furni-panel-subdivider') as HTMLDivElement;
+  const furniPanelSubactions = document.getElementById('furni-panel-subactions') as HTMLDivElement;
+  const furniPlaceMoreBtn = document.getElementById('furni-place-more-btn') as HTMLButtonElement;
   const furniMoveBtn = document.getElementById('furni-move-btn') as HTMLButtonElement;
   const furniRotateBtn = document.getElementById('furni-rotate-btn') as HTMLButtonElement;
   const furniUseBtn = document.getElementById('furni-use-btn') as HTMLButtonElement;
@@ -182,9 +190,8 @@ async function bootstrap(): Promise<void> {
   const playerCardRole = document.getElementById('player-card-role') as HTMLDivElement;
   const playerCardRespects = document.getElementById('player-card-respects') as HTMLDivElement;
   const playerCardMotto = document.getElementById('player-card-motto') as HTMLDivElement;
-  const playerCardMottoEditRow = document.getElementById('player-card-motto-edit-row') as HTMLDivElement;
+  const playerCardMottoText = document.getElementById('player-card-motto-text') as HTMLSpanElement;
   const playerCardMottoInput = document.getElementById('player-card-motto-input') as HTMLInputElement;
-  const playerCardMottoSave = document.getElementById('player-card-motto-save') as HTMLButtonElement;
   const cardRespectBtn = document.getElementById('card-respect-btn') as HTMLButtonElement;
   const cardFriendBtn = document.getElementById('card-friend-btn') as HTMLButtonElement;
   const cardRightsBtn = document.getElementById('card-rights-btn') as HTMLButtonElement;
@@ -231,8 +238,6 @@ async function bootstrap(): Promise<void> {
   const authSubmitBtn = document.getElementById('auth-submit-btn') as HTMLButtonElement;
   const profileUsername = document.getElementById('profile-username') as HTMLDivElement;
   const profileStats = document.getElementById('profile-stats') as HTMLDivElement;
-  const profileMottoInput = document.getElementById('profile-motto-input') as HTMLInputElement;
-  const profileMottoSave = document.getElementById('profile-motto-save') as HTMLButtonElement;
   const profileStatus = document.getElementById('profile-status') as HTMLDivElement;
   const accountMyRoomBtn = document.getElementById('account-myroom-btn') as HTMLButtonElement;
   const accountLogoutBtn = document.getElementById('account-logout-btn') as HTMLButtonElement;
@@ -354,9 +359,9 @@ async function bootstrap(): Promise<void> {
     const overallCount = Math.max(roomCount, totalOnlineCount);
     let signalLevel = 0;
     if (isWsConnected && currentPingMs !== null) {
-      if (currentPingMs <= 60) signalLevel = 4;
-      else if (currentPingMs <= 130) signalLevel = 3;
-      else if (currentPingMs <= 250) signalLevel = 2;
+      if (currentPingMs <= 200) signalLevel = 4;
+      else if (currentPingMs <= 400) signalLevel = 3;
+      else if (currentPingMs <= 700) signalLevel = 2;
       else signalLevel = 1;
     } else if (isWsConnected) {
       signalLevel = 4;
@@ -367,7 +372,7 @@ async function bootstrap(): Promise<void> {
       ? currentPingMs !== null
         ? `${currentPingMs}ms`
         : '-- ms'
-      : 'off';
+      : 'offline';
     sidebarConnEmblem.title = isWsConnected
       ? currentPingMs !== null
         ? `Connected · ${currentPingMs} ms`
@@ -375,6 +380,7 @@ async function bootstrap(): Promise<void> {
       : 'Reconnecting...';
     roomVisitorsBadge.textContent = isWsConnected ? `${roomCount} in room` : '0 in room';
     onlineBadge.classList.toggle('offline', !isWsConnected);
+    document.getElementById('online-badge-wrap')?.classList.toggle('offline', !isWsConnected);
     onlineBadge.textContent = isWsConnected ? `${overallCount} online` : 'reconnecting...';
     roomTitleText.textContent = loftScene.getRoomName() || 'Hubbo Hotel';
   };
@@ -419,7 +425,10 @@ async function bootstrap(): Promise<void> {
     const act = loftScene.getLocalAction();
     for (const btn of avatarMenuButtons) {
       const btnAct = (btn.dataset.avatarAction ?? '') as AvatarAction;
-      btn.classList.toggle('active', btnAct !== '' && act === btnAct);
+      const active =
+        btnAct !== '' &&
+        (act === btnAct || (act === 'sit_wav' && (btnAct === 'sit' || btnAct === 'wav')));
+      btn.classList.toggle('active', active);
     }
     const isDancing =
       act === 'dance' || act === 'dance2' || act === 'dance3' || act === 'dance4';
@@ -482,6 +491,7 @@ async function bootstrap(): Promise<void> {
   const syncAvatarMenuRemoteActions = (target: RemotePlayerState) => {
     avatarMenuName.textContent = target.nickname || 'Guest';
     if (isBotTarget(target)) {
+      avatarMenuBotRespectBtn.style.display = currentUser ? '' : 'none';
       const owner = isLocalHotelOwner();
       avatarMenuBotFreewalkBtn.style.display = owner ? '' : 'none';
       avatarMenuBotLookBtn.style.display = owner ? '' : 'none';
@@ -495,6 +505,7 @@ async function bootstrap(): Promise<void> {
       avatarMenuBotMuteBtn.classList.toggle('active', isMuted);
       return;
     }
+    avatarMenuRespectBtn.style.display = Boolean(target.accountId && currentUser) ? '' : 'none';
     const canManageRights = loftScene.getIsOwner() && !target.isOwner;
     avatarMenuRightsBtn.style.display = canManageRights ? '' : 'none';
     if (canManageRights) {
@@ -553,15 +564,120 @@ async function bootstrap(): Promise<void> {
     }
     const canEdit = loftScene.getHasRights();
     const isMyItem = currentUser && item.ownerId === currentUser.id;
+    const baseName = item.classname.split('*')[0];
+    const shopIconUrl =
+      item.revision > 0
+        ? `https://images.habbo.com/dcr/hof_furni/${item.revision}/${encodeURIComponent(baseName)}_icon.png`
+        : `https://images.habbo.com/dcr/hof_furni/0/${encodeURIComponent(baseName)}_icon.png`;
+    const previewDir = item.dir === 2 || item.dir === 4 ? item.dir : 2;
+    const spriteUrl = `/api/habbo/furni-sprite?classname=${encodeURIComponent(item.classname)}&revision=${item.revision}&dir=${previewDir}&state=${item.state}&v=7`;
+    furniBarIcon.style.visibility = 'visible';
+    furniBarIcon.alt = item.name;
+    furniBarIcon.dataset.fallbackUsed = '';
+    furniBarIcon.onerror = () => {
+      if (!furniBarIcon.dataset.fallbackUsed) {
+        furniBarIcon.dataset.fallbackUsed = '1';
+        furniBarIcon.src = shopIconUrl;
+      } else {
+        furniBarIcon.style.visibility = 'hidden';
+      }
+    };
+    furniBarIcon.src = spriteUrl;
     furniBarName.textContent = item.name;
+    furniPanelSubdivider.style.display = canEdit ? '' : 'none';
+    furniPanelSubactions.style.display = canEdit ? 'flex' : 'none';
+    furniPlaceMoreBtn.style.display = canEdit ? '' : 'none';
     furniMoveBtn.style.display = canEdit ? '' : 'none';
     furniRotateBtn.style.display = canEdit ? '' : 'none';
     furniPickupBtn.style.display = canEdit || isMyItem ? '' : 'none';
     furniBar.classList.add('visible');
   };
 
+  const setRespectsBadge = (el: HTMLElement, count: number) => {
+    el.textContent = '';
+    const wrap = document.createElement('span');
+    wrap.className = 'inline-stat-group';
+    const img = document.createElement('img');
+    img.className = 'inline-stat-icon';
+    img.src = '/assets/aistudio/image_d8eb85cf.png';
+    img.alt = '';
+    img.setAttribute('aria-hidden', 'true');
+    const txt = document.createElement('span');
+    txt.textContent = String(count);
+    wrap.append(img, txt);
+    el.appendChild(wrap);
+  };
+
+  const setCreditsRespectsRow = (el: HTMLElement, credits: number, respects: number) => {
+    el.textContent = '';
+    const row = document.createElement('span');
+    row.className = 'inline-stats-row';
+
+    const creditsWrap = document.createElement('span');
+    creditsWrap.className = 'inline-stat-group';
+    const cImg = document.createElement('img');
+    cImg.className = 'inline-stat-icon';
+    cImg.src = '/assets/aistudio/image_4d8d5185.png';
+    cImg.alt = '';
+    cImg.setAttribute('aria-hidden', 'true');
+    const cTxt = document.createElement('span');
+    cTxt.textContent = credits.toLocaleString();
+    creditsWrap.append(cImg, cTxt);
+
+    const sep = document.createElement('span');
+    sep.className = 'sb-counts-sep';
+    sep.setAttribute('aria-hidden', 'true');
+    sep.textContent = '·';
+
+    const respWrap = document.createElement('span');
+    respWrap.className = 'inline-stat-group';
+    const rImg = document.createElement('img');
+    rImg.className = 'inline-stat-icon';
+    rImg.src = '/assets/aistudio/image_d8eb85cf.png';
+    rImg.alt = '';
+    rImg.setAttribute('aria-hidden', 'true');
+    const rTxt = document.createElement('span');
+    rTxt.textContent = String(respects);
+    respWrap.append(rImg, rTxt);
+
+    row.append(creditsWrap, sep, respWrap);
+    el.appendChild(row);
+  };
+
+  let editingSidebarMotto = false;
+  let editingCardMotto = false;
+
+  const closeSidebarMottoEdit = () => {
+    editingSidebarMotto = false;
+    sidebarMottoInput.style.display = 'none';
+    sidebarMotto.style.display = '';
+  };
+
+  const closeCardMottoEdit = () => {
+    editingCardMotto = false;
+    playerCardMottoInput.style.display = 'none';
+    playerCardMottoText.style.display = '';
+  };
+
+  const saveMottoValue = async (nextMotto: string) => {
+    if (!currentUser) return;
+    try {
+      const res = await apiFetch<{ user: AccountUser }>('/api/auth/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ motto: nextMotto.trim() }),
+      });
+      currentUser = res.user;
+      updatePlayerCardUI();
+      updateAccountUI();
+      showToast('Motto updated!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update motto');
+    }
+  };
+
   const updatePlayerCardUI = () => {
     if (!inspectedPlayer) {
+      closeCardMottoEdit();
       playerCard.classList.remove('open');
       return;
     }
@@ -580,11 +696,16 @@ async function bootstrap(): Promise<void> {
         : loftScene.getHasRights()
         ? 'Room Rights'
         : '';
-      playerCardRespects.textContent = `Respects: ${currentUser?.respectsReceived ?? 0}`;
+      setRespectsBadge(playerCardRespects, currentUser?.respectsReceived ?? 0);
       const mottoText = currentUser?.motto ?? '';
-      playerCardMotto.textContent = mottoText || '(No motto set)';
-      playerCardMottoEditRow.style.display = currentUser ? 'flex' : 'none';
-      playerCardMottoInput.value = mottoText;
+      playerCardMottoText.textContent = mottoText || '(No motto set)';
+      playerCardMotto.classList.toggle('editable', Boolean(currentUser));
+      playerCardMotto.title = currentUser ? 'Click to edit motto (Enter to save)' : '';
+      if (!editingCardMotto) {
+        playerCardMottoInput.style.display = 'none';
+        playerCardMottoText.style.display = '';
+        playerCardMottoInput.value = mottoText;
+      }
       cardRespectBtn.style.display = 'none';
       cardFriendBtn.style.display = 'none';
       cardRightsBtn.style.display = 'none';
@@ -593,6 +714,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    closeCardMottoEdit();
     const latest =
       loftScene.getRemotePlayers().find((p) => p.id === (inspectedPlayer as RemotePlayerState).id) ??
       inspectedPlayer;
@@ -618,12 +740,14 @@ async function bootstrap(): Promise<void> {
       : latest.accountId
       ? 'Member'
       : 'Guest';
-    playerCardRespects.textContent = `Respects: ${latest.respectsReceived ?? 0}`;
-    playerCardMotto.textContent = latest.motto || '(No motto)';
-    playerCardMottoEditRow.style.display = 'none';
+    setRespectsBadge(playerCardRespects, latest.respectsReceived ?? 0);
+    playerCardMottoText.textContent = latest.motto || '(No motto)';
+    playerCardMotto.classList.remove('editable');
+    playerCardMotto.title = '';
 
     const hasAccount = Boolean(latest.accountId);
-    cardRespectBtn.style.display = hasAccount && currentUser ? '' : 'none';
+    const canRespect = Boolean(currentUser && (latest.accountId || isBotTarget(latest)));
+    cardRespectBtn.style.display = canRespect ? '' : 'none';
     cardFriendBtn.style.display = hasAccount && currentUser ? '' : 'none';
     const showRights = loftScene.getIsOwner() && hasAccount && !latest.isOwner;
     cardRightsBtn.style.display = showRights ? '' : 'none';
@@ -638,19 +762,28 @@ async function bootstrap(): Promise<void> {
   const updateAccountUI = () => {
     if (currentUser) {
       sidebarAccountTitle.textContent = currentUser.username;
-      sidebarAccountSub.textContent = `Credits: ${currentUser.credits.toLocaleString()} · Respects: ${currentUser.respectsReceived}`;
+      setCreditsRespectsRow(sidebarAccountSub, currentUser.credits, currentUser.respectsReceived);
       sidebarMotto.textContent = currentUser.motto || '(No motto set)';
+      sidebarMottoBox.classList.add('editable');
+      sidebarMottoBox.title = 'Click to edit motto (Enter to save)';
+      if (!editingSidebarMotto) {
+        sidebarMottoInput.style.display = 'none';
+        sidebarMotto.style.display = '';
+        sidebarMottoInput.value = currentUser.motto;
+      }
       nameBtn.textContent = currentUser.username;
       nameBtn.title = 'Signed-in account username';
       accountAuthView.style.display = 'none';
       accountProfileView.style.display = 'flex';
       profileUsername.textContent = currentUser.username;
-      profileStats.textContent = `Credits: ${currentUser.credits.toLocaleString()} · Respects: ${currentUser.respectsReceived}`;
-      profileMottoInput.value = currentUser.motto;
+      setCreditsRespectsRow(profileStats, currentUser.credits, currentUser.respectsReceived);
     } else {
+      closeSidebarMottoEdit();
       sidebarAccountTitle.textContent = 'Account';
       sidebarAccountSub.textContent = 'Sign in or register';
       sidebarMotto.textContent = 'Not signed in';
+      sidebarMottoBox.classList.remove('editable');
+      sidebarMottoBox.title = '';
       nameBtn.textContent = loftScene.getNickname();
       nameBtn.title = 'Account required';
       accountAuthView.style.display = 'flex';
@@ -804,6 +937,16 @@ async function bootstrap(): Promise<void> {
         }
         case 'player:joined':
         case 'player:updated': {
+          if (loftScene.getSelfId() && event.player.id === loftScene.getSelfId()) {
+            if (currentUser && typeof event.player.respectsReceived === 'number') {
+              currentUser.respectsReceived = event.player.respectsReceived;
+              updateAccountUI();
+              if (inspectedPlayer === 'self') {
+                updatePlayerCardUI();
+              }
+            }
+            break;
+          }
           loftScene.upsertRemotePlayer(event.player);
           updateOnlineBadge();
           if (
@@ -1227,6 +1370,27 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const persistLookToAccount = async (figure: string, linkedUsername: string) => {
+    if (!currentUser) return;
+    currentUser = {
+      ...currentUser,
+      habboFigure: figure,
+      habboUsername: linkedUsername,
+    };
+    try {
+      const res = await apiFetch<{ user: AccountUser }>('/api/auth/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          habboFigure: figure,
+          habboUsername: linkedUsername,
+        }),
+      });
+      currentUser = res.user;
+    } catch {
+      // Keep local/WS update even if HTTP persist temporarily fails
+    }
+  };
+
   const applyHabboFigure = async (figure: string, linkedUsername = ''): Promise<boolean> => {
     const clean = figure.trim().slice(0, 260);
     if (!clean) {
@@ -1234,6 +1398,8 @@ async function bootstrap(): Promise<void> {
       saveSetting('habbo_figure', '');
       saveSetting('habbo_username', '');
       syncHabboUI();
+      if (inspectedPlayer === 'self') updatePlayerCardUI();
+      void persistLookToAccount('', '');
       broadcastProfile();
       return true;
     }
@@ -1242,6 +1408,8 @@ async function bootstrap(): Promise<void> {
       saveSetting('habbo_figure', clean);
       saveSetting('habbo_username', linkedUsername);
       syncHabboUI();
+      if (inspectedPlayer === 'self') updatePlayerCardUI();
+      void persistLookToAccount(clean, linkedUsername);
       broadcastProfile();
     }
     return ok;
@@ -1255,6 +1423,8 @@ async function bootstrap(): Promise<void> {
       saveSetting('habbo_figure', '');
       habboPanelInput.value = '';
       syncHabboUI();
+      if (inspectedPlayer === 'self') updatePlayerCardUI();
+      void persistLookToAccount('', '');
       broadcastProfile();
       return true;
     }
@@ -1267,14 +1437,16 @@ async function bootstrap(): Promise<void> {
     ]);
 
     if (ok) {
-      saveSetting('habbo_username', clean);
-      if (userData?.figureString) {
-        saveSetting('habbo_figure', userData.figureString);
-        await loftScene.setHabboFigure(userData.figureString, userData.name || clean);
-      } else {
-        saveSetting('habbo_figure', '');
+      const finalUsername = userData?.name || clean;
+      const finalFigure = userData?.figureString || '';
+      saveSetting('habbo_username', finalUsername);
+      saveSetting('habbo_figure', finalFigure);
+      if (finalFigure) {
+        await loftScene.setHabboFigure(finalFigure, finalUsername);
       }
       syncHabboUI();
+      if (inspectedPlayer === 'self') updatePlayerCardUI();
+      void persistLookToAccount(finalFigure, finalUsername);
       broadcastProfile();
       return true;
     }
@@ -1287,12 +1459,24 @@ async function bootstrap(): Promise<void> {
     currentUser = user;
     if (user) {
       loftScene.setNickname(user.username);
-      loftScene.setAvatarColors(normalizeAvatarColors(user.avatarColors));
+      const colors = normalizeAvatarColors(user.avatarColors);
+      loftScene.setAvatarColors(colors);
+      saveSetting('avatar_colors', JSON.stringify(colors));
       syncStylePanelUI();
+      saveSetting('habbo_figure', user.habboFigure || '');
+      saveSetting('habbo_username', user.habboUsername || '');
       if (user.habboFigure) {
-        void loftScene.setHabboFigure(user.habboFigure, user.habboUsername);
+        void loftScene.setHabboFigure(user.habboFigure, user.habboUsername).then(() => {
+          syncHabboUI();
+          if (inspectedPlayer === 'self') updatePlayerCardUI();
+        });
       } else if (user.habboUsername) {
-        void loftScene.setHabboUsername(user.habboUsername);
+        void loftScene.setHabboUsername(user.habboUsername).then(() => {
+          syncHabboUI();
+          if (inspectedPlayer === 'self') updatePlayerCardUI();
+        });
+      } else {
+        loftScene.clearHabboUsername();
       }
       syncHabboUI();
     }
@@ -1716,22 +1900,28 @@ async function bootstrap(): Promise<void> {
       nameBtn.textContent = loftScene.getNickname();
       nicknameInput.value = loftScene.getNickname();
     }
-    if (savedFigure) {
-      if (savedHabbo) {
-        habboPanelInput.value = savedHabbo;
-      }
-      await applyHabboFigure(savedFigure, savedHabbo || '');
-    } else if (savedHabbo) {
-      habboPanelInput.value = savedHabbo;
-      await applyHabboUsername(savedHabbo);
-    }
-
     if (authRes.user && authRes.token) {
       setAuthToken(authRes.token);
       applySignedInUser(authRes.user);
+      if (authRes.user.habboFigure) {
+        await loftScene.setHabboFigure(authRes.user.habboFigure, authRes.user.habboUsername);
+        syncHabboUI();
+      } else if (authRes.user.habboUsername) {
+        await loftScene.setHabboUsername(authRes.user.habboUsername);
+        syncHabboUI();
+      }
       realtime.connect();
       enterLoft();
     } else {
+      if (savedFigure) {
+        if (savedHabbo) {
+          habboPanelInput.value = savedHabbo;
+        }
+        await applyHabboFigure(savedFigure, savedHabbo || '');
+      } else if (savedHabbo) {
+        habboPanelInput.value = savedHabbo;
+        await applyHabboUsername(savedHabbo);
+      }
       setAuthToken(null);
       applySignedInUser(null);
       window.setTimeout(() => titleAuthUsername.focus(), 50);
@@ -1797,9 +1987,8 @@ async function bootstrap(): Promise<void> {
 
     const visibleOnPlay = !isSidebarHidden && !habboSidebar.classList.contains('hidden-hud');
     const dockOffset = visibleOnPlay && !isMobile && left <= 40 ? width : 0;
-    const chatDockOffset = !isMobile && left <= 40 ? width : 0;
     uiOverlay.style.setProperty('--sidebar-dock-offset', `${dockOffset}px`);
-    uiOverlay.style.setProperty('--chat-dock-offset', `${chatDockOffset}px`);
+    uiOverlay.style.setProperty('--chat-dock-offset', `${dockOffset}px`);
     chatDock.classList.remove('chat-compact');
     loftScene.setSidebarInset(dockOffset);
 
@@ -2521,7 +2710,18 @@ async function bootstrap(): Promise<void> {
   const toggleEmote = (action: AvatarAction) => {
     audio.unlockAndStart();
     audio.playClick();
-    const next = loftScene.getLocalAction() === action ? '' : action;
+    const cur = loftScene.getLocalAction();
+    let next: AvatarAction;
+    if (action === 'wav') {
+      if (cur === 'sit') next = 'sit_wav';
+      else if (cur === 'sit_wav') next = 'sit';
+      else if (cur === 'wav') next = '';
+      else next = 'wav';
+    } else if (action === 'sit') {
+      next = cur === 'sit' || cur === 'sit_wav' ? '' : 'sit';
+    } else {
+      next = cur === action ? '' : action;
+    }
     loftScene.setLocalAction(next);
     updateEmoteButtonsUI();
   };
@@ -2532,6 +2732,33 @@ async function bootstrap(): Promise<void> {
     openAvatarMenu(null);
   });
 
+  const giveRespectToTarget = async (target: RemotePlayerState) => {
+    if (!currentUser) {
+      showToast('Sign in required to give respect');
+      return;
+    }
+    const isBot = isBotTarget(target);
+    if (!isBot && !target.accountId) return;
+    try {
+      const res = await apiFetch<{ ok: boolean; error?: string; respectsReceived?: number }>(
+        '/api/respect',
+        {
+          method: 'POST',
+          body: JSON.stringify(
+            isBot ? { targetBotId: target.id } : { targetAccountId: target.accountId }
+          ),
+        }
+      );
+      if (!res.ok) {
+        showToast(res.error || 'Respect limit reached');
+      } else {
+        showToast(`You respected ${target.nickname}!`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to respect');
+    }
+  };
+
   avatarMenuWhisperBtn.addEventListener('click', () => {
     if (!avatarMenuTarget || avatarMenuTarget === 'self') return;
     audio.unlockAndStart();
@@ -2540,6 +2767,24 @@ async function bootstrap(): Promise<void> {
     updateChatModeUI();
     openAvatarMenu(null);
     chatInput.focus();
+  });
+
+  avatarMenuRespectBtn.addEventListener('click', () => {
+    if (!avatarMenuTarget || avatarMenuTarget === 'self') return;
+    audio.unlockAndStart();
+    audio.playClick();
+    const target = avatarMenuTarget;
+    openAvatarMenu(null);
+    void giveRespectToTarget(target);
+  });
+
+  avatarMenuBotRespectBtn.addEventListener('click', () => {
+    if (!avatarMenuTarget || avatarMenuTarget === 'self') return;
+    audio.unlockAndStart();
+    audio.playClick();
+    const target = avatarMenuTarget;
+    openAvatarMenu(null);
+    void giveRespectToTarget(target);
   });
 
   avatarMenuRightsBtn.addEventListener('click', () => {
@@ -2655,6 +2900,25 @@ async function bootstrap(): Promise<void> {
     loftScene.selectFurni(null);
   });
 
+  furniPlaceMoreBtn.addEventListener('click', () => {
+    if (!selectedFurni) return;
+    audio.unlockAndStart();
+    audio.playFurniSound();
+    loftScene.startFurniPlacement({
+      classname: selectedFurni.classname,
+      revision: selectedFurni.revision,
+      name: selectedFurni.name,
+      xdim: selectedFurni.xdim,
+      ydim: selectedFurni.ydim,
+      canSit: selectedFurni.canSit,
+      canLay: selectedFurni.canLay,
+      canStand: selectedFurni.canStand,
+      height: selectedFurni.height,
+      dir: selectedFurni.dir,
+    });
+    showToast(`Click tile to place another "${selectedFurni.name}". Press R to rotate, Esc to cancel.`);
+  });
+
   furniMoveBtn.addEventListener('click', () => {
     if (!selectedFurni) return;
     audio.unlockAndStart();
@@ -2718,40 +2982,66 @@ async function bootstrap(): Promise<void> {
     updatePlayerCardUI();
   });
 
-  playerCardMottoSave.addEventListener('click', async () => {
-    if (!currentUser) return;
-    try {
-      const res = await apiFetch<{ user: AccountUser }>('/api/auth/profile', {
-        method: 'PATCH',
-        body: JSON.stringify({ motto: playerCardMottoInput.value.trim() }),
-      });
-      currentUser = res.user;
-      updatePlayerCardUI();
-      updateAccountUI();
-      showToast('Motto updated!');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not update motto');
+  // Inline click-to-edit motto on Sidebar & Player Card (Enter saves, Escape/blur cancels)
+  sidebarMottoBox.addEventListener('click', () => {
+    if (!currentUser || editingSidebarMotto) return;
+    editingSidebarMotto = true;
+    sidebarMottoInput.value = currentUser.motto;
+    sidebarMotto.style.display = 'none';
+    sidebarMottoInput.style.display = '';
+    sidebarMottoInput.focus();
+    sidebarMottoInput.select();
+  });
+
+  sidebarMottoInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const val = sidebarMottoInput.value;
+      closeSidebarMottoEdit();
+      void saveMottoValue(val);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeSidebarMottoEdit();
+    }
+  });
+
+  sidebarMottoInput.addEventListener('blur', () => {
+    if (editingSidebarMotto) {
+      closeSidebarMottoEdit();
+    }
+  });
+
+  playerCardMotto.addEventListener('click', () => {
+    if (!currentUser || inspectedPlayer !== 'self' || editingCardMotto) return;
+    editingCardMotto = true;
+    playerCardMottoInput.value = currentUser.motto;
+    playerCardMottoText.style.display = 'none';
+    playerCardMottoInput.style.display = '';
+    playerCardMottoInput.focus();
+    playerCardMottoInput.select();
+  });
+
+  playerCardMottoInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const val = playerCardMottoInput.value;
+      closeCardMottoEdit();
+      void saveMottoValue(val);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeCardMottoEdit();
+    }
+  });
+
+  playerCardMottoInput.addEventListener('blur', () => {
+    if (editingCardMotto) {
+      closeCardMottoEdit();
     }
   });
 
   cardRespectBtn.addEventListener('click', async () => {
-    if (!inspectedPlayer || inspectedPlayer === 'self' || !inspectedPlayer.accountId) return;
-    try {
-      const res = await apiFetch<{ ok: boolean; error?: string; respectsReceived?: number }>(
-        '/api/respect',
-        {
-          method: 'POST',
-          body: JSON.stringify({ targetAccountId: inspectedPlayer.accountId }),
-        }
-      );
-      if (!res.ok) {
-        showToast(res.error || 'Respect limit reached');
-      } else {
-        showToast(`You respected ${inspectedPlayer.nickname}!`);
-      }
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to respect');
-    }
+    if (!inspectedPlayer || inspectedPlayer === 'self') return;
+    await giveRespectToTarget(inspectedPlayer);
   });
 
   cardFriendBtn.addEventListener('click', async () => {
@@ -2833,23 +3123,6 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  profileMottoSave.addEventListener('click', async () => {
-    if (!currentUser) return;
-    try {
-      const res = await apiFetch<{ user: AccountUser }>('/api/auth/profile', {
-        method: 'PATCH',
-        body: JSON.stringify({ motto: profileMottoInput.value.trim() }),
-      });
-      currentUser = res.user;
-      updateAccountUI();
-      profileStatus.textContent = 'Motto saved!';
-      profileStatus.className = 'habbo-status ok';
-    } catch (err) {
-      profileStatus.textContent = err instanceof Error ? err.message : 'Error saving motto';
-      profileStatus.className = 'habbo-status err';
-    }
-  });
-
   accountMyRoomBtn.addEventListener('click', async () => {
     accountModal.classList.remove('open');
     try {
@@ -2926,7 +3199,7 @@ async function bootstrap(): Promise<void> {
     looksImportInput,
     authUsername,
     authPassword,
-    profileMottoInput,
+    sidebarMottoInput,
     friendsAddInput,
     playerCardMottoInput,
     rightsSearchInput,
@@ -2992,7 +3265,8 @@ async function bootstrap(): Promise<void> {
     if (raw) {
       const lower = raw.toLowerCase();
       if (lower === ':wave' || lower === 'o/') {
-        loftScene.setLocalAction('wav');
+        const cur = loftScene.getLocalAction();
+        loftScene.setLocalAction(cur === 'sit' || cur === 'sit_wav' ? 'sit_wav' : 'wav');
         updateEmoteButtonsUI();
       } else if (lower === ':sit') {
         loftScene.setLocalAction('sit');

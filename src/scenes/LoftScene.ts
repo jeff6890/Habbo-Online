@@ -149,10 +149,18 @@ interface RemotePlayerEntity {
 interface PlacedFurniEntity {
   data: PlacedFurni;
   sprite: Phaser.GameObjects.Image;
+  glowSprite?: Phaser.GameObjects.Image;
   baseBand?: number;
   extraBandSprites?: Array<{ band: number; sprite: Phaser.GameObjects.Image }>;
   anchorX: number;
   anchorY: number;
+  animMeta?: FurniSpriteMeta;
+  animDir?: number;
+  animState?: number;
+  animFrame?: number;
+  animTimer?: number;
+  animPlaying?: boolean;
+  preloadingAnimKey?: string;
 }
 
 export interface FurniPlacementDraft {
@@ -222,6 +230,7 @@ export class LoftScene extends Phaser.Scene {
   private onDemandHabboKeys = new Set<string>();
   private habboDomImg: HTMLImageElement | null = null;
   private avatarPortraitDataUrl = '';
+  private selfId = '';
   private remotePlayers = new Map<string, RemotePlayerEntity>();
   private pendingRemoteStates: RemotePlayerState[] = [];
   private placedFurni = new Map<string, PlacedFurniEntity>();
@@ -325,6 +334,7 @@ export class LoftScene extends Phaser.Scene {
   private roomWorldW = 760;
   private roomWorldH = 480;
   private sidebarInset = 276;
+  private targetSidebarInset = 276;
   private cameraPanX = 0;
   private cameraPanY = 0;
   private cameraFollowEnabled = true;
@@ -721,9 +731,8 @@ export class LoftScene extends Phaser.Scene {
 
   public setSidebarInset(px: number): void {
     const clean = Math.max(0, Math.round(px));
-    if (this.sidebarInset === clean) return;
-    this.sidebarInset = clean;
-    this.updateCameraScroll();
+    if (this.targetSidebarInset === clean) return;
+    this.targetSidebarInset = clean;
   }
 
   public setAvatarColors(partial: Partial<AvatarColors>): AvatarColors {
@@ -778,21 +787,29 @@ export class LoftScene extends Phaser.Scene {
   }
 
   public setLocalAction(action: AvatarAction, fromRemote = false): void {
-    const changed = this.avatarAction !== action;
-    this.avatarAction = action;
+    const resolvedAction: AvatarAction =
+      !fromRemote && action === 'wav' && (this.avatarAction === 'sit' || this.avatarAction === 'sit_wav')
+        ? 'sit_wav'
+        : action;
+    const changed = this.avatarAction !== resolvedAction;
+    this.avatarAction = resolvedAction;
     if (changed) {
       this.actionAnimTimer = 0;
       this.danceTimer = 0;
     }
     if (!fromRemote) {
-      this.realtimeHooks.onAction?.(action);
+      this.realtimeHooks.onAction?.(resolvedAction);
     }
     const localLook = this.getLocalLook();
     if (
       hasHabboLook(localLook) &&
-      (action === 'sit' || action === 'lay' || action === 'wav' || isHabboDanceAction(action))
+      (resolvedAction === 'sit' ||
+        resolvedAction === 'sit_wav' ||
+        resolvedAction === 'lay' ||
+        resolvedAction === 'wav' ||
+        isHabboDanceAction(resolvedAction))
     ) {
-      void ensureHabboActionSprite(this, localLook, this.avatarFacing, action).then(() => {
+      void ensureHabboActionSprite(this, localLook, this.avatarFacing, resolvedAction).then(() => {
         if (this.avatarSprite) {
           this.syncAvatarVisual(this.segmentTarget !== null || this.path.length > 0);
         }
@@ -1470,7 +1487,7 @@ export class LoftScene extends Phaser.Scene {
     );
     if (computed.length === 0) return false;
 
-    if (this.avatarAction === 'sit' || this.avatarAction === 'lay') {
+    if (this.avatarAction === 'sit' || this.avatarAction === 'sit_wav' || this.avatarAction === 'lay') {
       this.setLocalAction('', false);
     }
 
@@ -1524,9 +1541,9 @@ export class LoftScene extends Phaser.Scene {
     const localLook = this.getLocalLook();
     if (hasHabboLook(localLook) && this.avatarAction !== 'lay') {
       const isMoving = this.segmentTarget !== null || this.path.length > 0;
-      const pose: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = isMoving
+      const pose: 'sit' | 'sit_wav' | 'lay' | 'wav' | 'wlk_wav' | '' = isMoving
         ? ''
-        : this.avatarAction === 'sit' || this.avatarAction === 'wav'
+        : this.avatarAction === 'sit' || this.avatarAction === 'sit_wav' || this.avatarAction === 'wav'
           ? this.avatarAction
           : '';
       void ensureHabboSingleSprite(
@@ -1536,7 +1553,7 @@ export class LoftScene extends Phaser.Scene {
         isMoving,
         this.walkFrame,
         pose,
-        pose === 'wav' ? Math.floor(this.actionAnimTimer / 0.18) % 2 : 0,
+        pose === 'wav' || pose === 'sit_wav' ? Math.floor(this.actionAnimTimer / 0.18) % 2 : 0,
         0,
         false,
         true
@@ -1579,6 +1596,7 @@ export class LoftScene extends Phaser.Scene {
 
   public applyRoomSync(payload: RoomInitPayload): void {
     const switchingRoom = this.roomId !== payload.roomId;
+    this.selfId = payload.selfId;
     this.roomId = payload.roomId;
     this.roomName = payload.roomName;
     this.roomDescription = payload.roomDescription;
@@ -1721,7 +1739,7 @@ export class LoftScene extends Phaser.Scene {
     const infoKey = `${classname}@${revision}`;
     if (this.furniInfoCache.has(infoKey)) return;
     void fetch(
-      `/api/habbo/furni-info?classname=${encodeURIComponent(classname)}&revision=${revision}&v=5`
+      `/api/habbo/furni-info?classname=${encodeURIComponent(classname)}&revision=${revision}&v=6`
     )
       .then((res) => (res.ok ? res.json() : null))
       .then((meta: FurniSpriteMeta | null) => {
@@ -1784,14 +1802,15 @@ export class LoftScene extends Phaser.Scene {
   public upsertPlacedFurni(item: PlacedFurni): void {
     const existing = this.placedFurni.get(item.id);
     if (existing) {
+      const stateChanged = existing.data.state !== item.state;
       const spriteChanged =
         existing.data.classname !== item.classname ||
         existing.data.dir !== item.dir ||
-        existing.data.state !== item.state;
+        stateChanged;
       existing.data = { ...item };
       this.positionFurniEntity(existing);
       if (spriteChanged) {
-        void this.loadFurniSpriteForEntity(existing);
+        void this.loadFurniSpriteForEntity(existing, stateChanged);
       }
     } else {
       const pos = isoToWorld(item.col, item.row, this.originX, this.originY);
@@ -1839,6 +1858,7 @@ export class LoftScene extends Phaser.Scene {
     const entity = this.placedFurni.get(id);
     if (entity) {
       entity.sprite.destroy();
+      entity.glowSprite?.destroy();
       if (entity.extraBandSprites) {
         for (const extra of entity.extraBandSprites) {
           extra.sprite.destroy();
@@ -1862,16 +1882,25 @@ export class LoftScene extends Phaser.Scene {
     entity.sprite.setOrigin(0, 0);
     entity.sprite.setPosition(drawX, drawY);
     const baseBand = entity.baseBand ?? 0;
-    const depth = item.canStand
+    const isFlatRug = item.canStand && item.height <= 0.1;
+    const depth = isFlatRug
       ? 500 + (item.col + item.row)
       : 1000 + (item.col + item.row) * 10 + (baseBand === 0 ? -2 : baseBand);
     entity.sprite.setDepth(depth);
+    let maxDepth = depth;
     if (entity.extraBandSprites) {
       for (const extra of entity.extraBandSprites) {
+        const extraDepth = 1000 + (item.col + item.row) * 10 + extra.band;
         extra.sprite.setOrigin(0, 0);
         extra.sprite.setPosition(drawX, drawY);
-        extra.sprite.setDepth(1000 + (item.col + item.row) * 10 + extra.band);
+        extra.sprite.setDepth(extraDepth);
+        if (extraDepth > maxDepth) maxDepth = extraDepth;
       }
+    }
+    if (entity.glowSprite) {
+      entity.glowSprite.setOrigin(0, 0);
+      entity.glowSprite.setPosition(drawX, drawY);
+      entity.glowSprite.setDepth(maxDepth + 0.1);
     }
   }
 
@@ -1894,14 +1923,17 @@ export class LoftScene extends Phaser.Scene {
     }
   }
 
-  private async loadFurniSpriteForEntity(entity: PlacedFurniEntity): Promise<void> {
+  private async loadFurniSpriteForEntity(
+    entity: PlacedFurniEntity,
+    isStateToggle = false
+  ): Promise<void> {
     const item = entity.data;
     const infoKey = `${item.classname}@${item.revision}`;
     let meta = this.furniInfoCache.get(infoKey);
     if (!meta) {
       try {
         const res = await fetch(
-          `/api/habbo/furni-info?classname=${encodeURIComponent(item.classname)}&revision=${item.revision}&v=5`
+          `/api/habbo/furni-info?classname=${encodeURIComponent(item.classname)}&revision=${item.revision}&v=7`
         );
         if (res.ok) {
           meta = (await res.json()) as FurniSpriteMeta;
@@ -1917,6 +1949,7 @@ export class LoftScene extends Phaser.Scene {
       const currentMetaEntity = this.placedFurni.get(item.id);
       if (currentMetaEntity && currentMetaEntity.data.height !== authoritativeHeight) {
         currentMetaEntity.data.height = authoritativeHeight;
+        this.positionFurniEntity(currentMetaEntity);
         this.syncAvatarVisual(this.segmentTarget !== null || this.path.length > 0);
         for (const rp of this.remotePlayers.values()) {
           this.syncRemoteAvatarVisual(rp, rp.segmentTarget !== null || rp.path.length > 0);
@@ -1927,21 +1960,109 @@ export class LoftScene extends Phaser.Scene {
     const dirs = meta?.directions ?? [0];
     const dir = dirs.includes(item.dir) ? item.dir : dirs[0] ?? 0;
     const maxStates = Math.max(1, meta?.stateCount ?? 1);
-    const state = item.state % maxStates;
-    const frameKey = `${dir}_${state}`;
-    const fallbackFrameKey = `${dir}_0`;
+    const targetState = item.state % maxStates;
+    const transitionAnimId =
+      isStateToggle && meta?.transitions?.[String(targetState)] !== undefined
+        ? meta.transitions[String(targetState)]
+        : undefined;
+    const activeAnimState = transitionAnimId !== undefined ? transitionAnimId : targetState;
+    const activeAnimInfo = meta?.animations?.[String(activeAnimState)];
+    const startFrame = 0;
+
+    const latestBeforeApply = this.placedFurni.get(item.id);
+    if (latestBeforeApply) {
+      latestBeforeApply.animMeta = meta;
+      latestBeforeApply.animDir = dir;
+      latestBeforeApply.animState = activeAnimState;
+      latestBeforeApply.animFrame = startFrame;
+      latestBeforeApply.animTimer = 0;
+      latestBeforeApply.animPlaying = Boolean(
+        activeAnimInfo &&
+          activeAnimInfo.frameCount > 1 &&
+          (activeAnimInfo.loop || activeAnimInfo.transitionTo !== undefined || isStateToggle)
+      );
+    }
+
+    const state = activeAnimState;
+    const frameKey = `${dir}_${state}_${startFrame}`;
+    const fallbackFrameKey = `${dir}_${state}`;
     const frameInfo =
-      meta?.frames[frameKey] ?? meta?.frames[fallbackFrameKey] ?? meta?.frames[`${dirs[0] ?? 0}_0`];
+      meta?.frames[frameKey] ??
+      meta?.frames[fallbackFrameKey] ??
+      meta?.frames[`${dir}_0`] ??
+      meta?.frames[`${dirs[0] ?? 0}_0`];
 
     const bands = item.canSit && frameInfo?.depthBands && frameInfo.depthBands.length > 1
       ? frameInfo.depthBands
       : null;
-    const baseQuery = `classname=${encodeURIComponent(item.classname)}&revision=${item.revision}&dir=${dir}&state=${state}&v=5`;
+    const hasGlow = Boolean(frameInfo?.hasGlowLayer);
+    const baseQuery = `classname=${encodeURIComponent(item.classname)}&revision=${item.revision}&dir=${dir}&state=${state}&v=7`;
+
+    const preloadAnimFrames = (animId: number): void => {
+      const aInfo = meta?.animations?.[String(animId)];
+      if (!aInfo || aInfo.frameCount <= 1) return;
+      for (let f = 0; f < aInfo.frameCount; f++) {
+        const fKey = `${dir}_${animId}_${f}`;
+        const fMeta = meta?.frames[fKey] ?? meta?.frames[`${dir}_${animId}`];
+        const fHasGlow = Boolean(fMeta?.hasGlowLayer);
+        const fQuery = `classname=${encodeURIComponent(item.classname)}&revision=${item.revision}&dir=${dir}&state=${animId}&frame=${f}&v=7`;
+        const texKey = `habbo_furni_v7_${fHasGlow ? 'base_' : ''}${item.classname}_${item.revision}_d${dir}_s${animId}_f${f}`;
+        void this.ensureFurniTexture(texKey, `/api/habbo/furni-sprite?${fQuery}${fHasGlow ? '&layer=base' : ''}`);
+        if (fHasGlow) {
+          const glowKey = `habbo_furni_v7_glow_${item.classname}_${item.revision}_d${dir}_s${animId}_f${f}`;
+          void this.ensureFurniTexture(glowKey, `/api/habbo/furni-sprite?${fQuery}&layer=glow`);
+        }
+      }
+    };
+
+    const preloadEntity = this.placedFurni.get(item.id);
+    const animPreloadKey = `${item.classname}_${item.revision}_d${dir}_a${activeAnimState}`;
+    if (meta && preloadEntity && preloadEntity.preloadingAnimKey !== animPreloadKey) {
+      preloadEntity.preloadingAnimKey = animPreloadKey;
+      preloadAnimFrames(activeAnimState);
+      if (activeAnimInfo?.transitionTo !== undefined) {
+        preloadAnimFrames(activeAnimInfo.transitionTo);
+      }
+    }
+
+    const applyGlowSprite = async (entityRef: PlacedFurniEntity): Promise<void> => {
+      if (!hasGlow) {
+        if (entityRef.glowSprite) {
+          entityRef.glowSprite.destroy();
+          entityRef.glowSprite = undefined;
+        }
+        return;
+      }
+      const glowTexKey = `habbo_furni_v7_glow_${item.classname}_${item.revision}_d${dir}_s${state}_f${startFrame}`;
+      const glowOk = await this.ensureFurniTexture(
+        glowTexKey,
+        `/api/habbo/furni-sprite?${baseQuery}&frame=${startFrame}&layer=glow`
+      );
+      const latest = this.placedFurni.get(item.id);
+      if (!latest || latest.data.dir !== item.dir || latest.data.state !== item.state) return;
+      if (!glowOk) {
+        if (latest.glowSprite) {
+          latest.glowSprite.destroy();
+          latest.glowSprite = undefined;
+        }
+        return;
+      }
+      if (!latest.glowSprite) {
+        latest.glowSprite = this.add
+          .image(0, 0, glowTexKey)
+          .setOrigin(0, 0)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setAlpha(1);
+      } else {
+        latest.glowSprite.setTexture(glowTexKey).setBlendMode(Phaser.BlendModes.ADD).setAlpha(1);
+      }
+      this.positionFurniEntity(latest);
+    };
 
     if (bands) {
       const results = await Promise.all(
         bands.map(async (band) => {
-          const texKey = `habbo_furni_v5_b${band}_${item.classname}_${item.revision}_d${dir}_s${state}`;
+          const texKey = `habbo_furni_v7_b${band}_${item.classname}_${item.revision}_d${dir}_s${state}`;
           const ok = await this.ensureFurniTexture(
             texKey,
             `/api/habbo/furni-sprite?${baseQuery}&layer=band_${band}`
@@ -1971,12 +2092,17 @@ export class LoftScene extends Phaser.Scene {
         sprite: this.add.image(0, 0, v.texKey).setOrigin(0, 0).setAlpha(1),
       }));
       this.positionFurniEntity(current);
+      await applyGlowSprite(current);
       this.refreshAllAvatarDepths();
       return;
     }
 
-    const texKey = `habbo_furni_v5_${item.classname}_${item.revision}_d${dir}_s${state}`;
-    const ok = await this.ensureFurniTexture(texKey, `/api/habbo/furni-sprite?${baseQuery}`);
+    const layerSuffix = hasGlow ? '&layer=base' : '';
+    const texKey = `habbo_furni_v7_${hasGlow ? 'base_' : ''}${item.classname}_${item.revision}_d${dir}_s${state}_f${startFrame}`;
+    const ok = await this.ensureFurniTexture(
+      texKey,
+      `/api/habbo/furni-sprite?${baseQuery}&frame=${startFrame}${layerSuffix}`
+    );
     const current = this.placedFurni.get(item.id);
     if (!current || current.data.dir !== item.dir || current.data.state !== item.state || !ok) return;
     current.anchorX = frameInfo?.anchorX ?? Math.round(current.sprite.width / 2);
@@ -1991,7 +2117,89 @@ export class LoftScene extends Phaser.Scene {
       current.extraBandSprites = undefined;
     }
     this.positionFurniEntity(current);
+    await applyGlowSprite(current);
     this.refreshAllAvatarDepths();
+  }
+
+  private applyFurniAnimFrame(entity: PlacedFurniEntity): void {
+    const meta = entity.animMeta;
+    if (!meta || entity.animDir === undefined || entity.animState === undefined) return;
+    const item = entity.data;
+    const dir = entity.animDir;
+    const animId = entity.animState;
+    const frame = entity.animFrame ?? 0;
+    const fInfo =
+      meta.frames[`${dir}_${animId}_${frame}`] ?? meta.frames[`${dir}_${animId}`];
+    if (!fInfo) return;
+    const hasGlow = Boolean(fInfo.hasGlowLayer);
+    const texKey = `habbo_furni_v7_${hasGlow ? 'base_' : ''}${item.classname}_${item.revision}_d${dir}_s${animId}_f${frame}`;
+    if (!this.textures.exists(texKey)) {
+      const fQuery = `classname=${encodeURIComponent(item.classname)}&revision=${item.revision}&dir=${dir}&state=${animId}&frame=${frame}&v=7`;
+      void this.ensureFurniTexture(texKey, `/api/habbo/furni-sprite?${fQuery}${hasGlow ? '&layer=base' : ''}`);
+      return;
+    }
+    entity.anchorX = fInfo.anchorX;
+    entity.anchorY = fInfo.anchorY;
+    entity.sprite.setTexture(texKey);
+    entity.sprite.setAlpha(1);
+    if (hasGlow) {
+      const glowKey = `habbo_furni_v7_glow_${item.classname}_${item.revision}_d${dir}_s${animId}_f${frame}`;
+      if (this.textures.exists(glowKey)) {
+        if (!entity.glowSprite) {
+          entity.glowSprite = this.add
+            .image(0, 0, glowKey)
+            .setOrigin(0, 0)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setAlpha(1);
+        } else {
+          entity.glowSprite.setTexture(glowKey).setBlendMode(Phaser.BlendModes.ADD).setAlpha(1);
+        }
+      } else {
+        const fQuery = `classname=${encodeURIComponent(item.classname)}&revision=${item.revision}&dir=${dir}&state=${animId}&frame=${frame}&v=7`;
+        void this.ensureFurniTexture(glowKey, `/api/habbo/furni-sprite?${fQuery}&layer=glow`);
+      }
+    } else if (entity.glowSprite) {
+      entity.glowSprite.destroy();
+      entity.glowSprite = undefined;
+    }
+    this.positionFurniEntity(entity);
+  }
+
+  private updateFurniAnimations(dtSec: number): void {
+    const dtMs = dtSec * 1000;
+    for (const entity of this.placedFurni.values()) {
+      if (!entity.animPlaying || !entity.animMeta || entity.animState === undefined) continue;
+      const animInfo = entity.animMeta.animations?.[String(entity.animState)];
+      if (!animInfo || animInfo.frameCount <= 1) {
+        entity.animPlaying = false;
+        continue;
+      }
+      entity.animTimer = (entity.animTimer ?? 0) + dtMs;
+      if (entity.animTimer < animInfo.frameMs) continue;
+      entity.animTimer -= animInfo.frameMs;
+      let nextFrame = (entity.animFrame ?? 0) + 1;
+      if (nextFrame >= animInfo.frameCount) {
+        if (animInfo.transitionTo !== undefined) {
+          const targetId = animInfo.transitionTo;
+          const targetInfo = entity.animMeta.animations?.[String(targetId)];
+          entity.animState = targetId;
+          entity.animFrame = 0;
+          entity.animTimer = 0;
+          entity.animPlaying = Boolean(targetInfo && targetInfo.frameCount > 1 && targetInfo.loop);
+          this.applyFurniAnimFrame(entity);
+          continue;
+        } else if (animInfo.loop) {
+          nextFrame = 0;
+        } else {
+          entity.animFrame = animInfo.frameCount - 1;
+          entity.animPlaying = false;
+          this.applyFurniAnimFrame(entity);
+          continue;
+        }
+      }
+      entity.animFrame = nextFrame;
+      this.applyFurniAnimFrame(entity);
+    }
   }
 
   private drawFurniSelectionHighlight(): void {
@@ -2088,6 +2296,63 @@ export class LoftScene extends Phaser.Scene {
     return foundStandable;
   }
 
+  private findFurniAtWorldPoint(wx: number, wy: number, col: number, row: number): PlacedFurni | null {
+    const candidates: Array<{
+      depth: number;
+      sprite: Phaser.GameObjects.Image;
+      furni: PlacedFurni;
+    }> = [];
+
+    for (const pf of this.placedFurni.values()) {
+      const isFlatRug = pf.data.canStand && pf.data.height <= 0.1;
+      if (isFlatRug) continue;
+      if (pf.sprite.visible && pf.sprite.alpha > 0.1) {
+        candidates.push({ depth: pf.sprite.depth, sprite: pf.sprite, furni: pf.data });
+      }
+      if (pf.extraBandSprites) {
+        for (const extra of pf.extraBandSprites) {
+          if (extra.sprite.visible && extra.sprite.alpha > 0.1) {
+            candidates.push({ depth: extra.sprite.depth, sprite: extra.sprite, furni: pf.data });
+          }
+        }
+      }
+    }
+
+    candidates.sort((a, b) => b.depth - a.depth);
+    for (const c of candidates) {
+      const s = c.sprite;
+      const lx = wx - s.x;
+      const ly = wy - s.y;
+      if (lx < 0 || ly < 0 || lx >= s.displayWidth || ly >= s.displayHeight) continue;
+      const px = Math.floor((lx / Math.max(1, s.displayWidth)) * s.width);
+      const py = Math.floor((ly / Math.max(1, s.displayHeight)) * s.height);
+      const alpha = this.textures.getPixelAlpha(px, py, s.texture.key);
+      if (alpha !== null && alpha >= 20) {
+        return c.furni;
+      }
+    }
+
+    return this.findFurniAtTile(col, row);
+  }
+
+  private getFurniWalkTargetTile(furni: PlacedFurni, preferredCol: number, preferredRow: number): GridPos {
+    const cells = this.getFurniFootprint(furni.col, furni.row, furni.xdim, furni.ydim, furni.dir);
+    if (cells.includes(tileKey(preferredCol, preferredRow))) {
+      return { col: preferredCol, row: preferredRow };
+    }
+    let best: GridPos = { col: furni.col, row: furni.row };
+    let bestDist = Infinity;
+    for (const cKey of cells) {
+      const pos = parseTileKey(cKey);
+      const dist = Math.hypot(pos.col - preferredCol, pos.row - preferredRow);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = pos;
+      }
+    }
+    return best;
+  }
+
   private findPlayerAtWorldPoint(wx: number, wy: number): RemotePlayerState | 'self' | null {
     const candidates: Array<{ y: number; x: number; target: RemotePlayerState | 'self' }> = [];
     for (const rp of this.remotePlayers.values()) {
@@ -2138,11 +2403,18 @@ export class LoftScene extends Phaser.Scene {
     }
   }
 
+  public getSelfId(): string {
+    return this.selfId;
+  }
+
   public getRemotePlayers(): RemotePlayerState[] {
     return Array.from(this.remotePlayers.values()).map((e) => e.state);
   }
 
   public upsertRemotePlayer(player: RemotePlayerState): void {
+    if (this.selfId && player.id === this.selfId) {
+      return;
+    }
     if (!this.texturesReady) {
       const idx = this.pendingRemoteStates.findIndex((p) => p.id === player.id);
       if (idx >= 0) this.pendingRemoteStates[idx] = player;
@@ -2324,7 +2596,11 @@ export class LoftScene extends Phaser.Scene {
     };
     if (
       hasHabboLook(look) &&
-      (action === 'sit' || action === 'lay' || action === 'wav' || isHabboDanceAction(action))
+      (action === 'sit' ||
+        action === 'sit_wav' ||
+        action === 'lay' ||
+        action === 'wav' ||
+        isHabboDanceAction(action))
     ) {
       void ensureHabboActionSprite(this, look, entity.facing, action).then(() => {
         if (this.remotePlayers.has(id)) {
@@ -2352,9 +2628,9 @@ export class LoftScene extends Phaser.Scene {
         void preloadHabboAvatarSprites(this, look, entity.facing);
         if (entity.action !== 'lay') {
           const isMoving = entity.segmentTarget !== null || entity.path.length > 0;
-          const pose: 'sit' | 'lay' | 'wav' | 'wlk_wav' | '' = isMoving
+          const pose: 'sit' | 'sit_wav' | 'lay' | 'wav' | 'wlk_wav' | '' = isMoving
             ? ''
-            : entity.action === 'sit' || entity.action === 'wav'
+            : entity.action === 'sit' || entity.action === 'sit_wav' || entity.action === 'wav'
               ? entity.action
               : '';
           void ensureHabboSingleSprite(
@@ -2434,6 +2710,15 @@ export class LoftScene extends Phaser.Scene {
     this.updateDestinationMarker(clampedDt);
     this.updateTypingIndicator(clampedDt);
     this.updateSpeechBubbles(clampedDt);
+    this.updateFurniAnimations(clampedDt);
+    if (Math.abs(this.sidebarInset - this.targetSidebarInset) > 0.25) {
+      const alpha = 1 - Math.exp(-clampedDt * 11);
+      this.sidebarInset += (this.targetSidebarInset - this.sidebarInset) * alpha;
+      if (Math.abs(this.sidebarInset - this.targetSidebarInset) <= 0.5) {
+        this.sidebarInset = this.targetSidebarInset;
+      }
+      this.updateCameraScroll();
+    }
   }
 
   public update(_time: number, delta: number): void {
@@ -3066,24 +3351,25 @@ export class LoftScene extends Phaser.Scene {
       return;
     }
 
-    // 2. Check if clicking a placed furni item
+    // 2. Check if clicking a placed furni item (anywhere on its visible sprite, falling back to tile footprint)
     const iso = worldToIso(worldPt.x, worldPt.y, this.originX, this.originY);
-    const hitFurni = this.findFurniAtTile(iso.col, iso.row);
+    const hitFurni = this.findFurniAtWorldPoint(worldPt.x, worldPt.y, iso.col, iso.row);
     if (hitFurni) {
       this.realtimeHooks.onSelectPlayer?.(null);
+      const walkTarget = this.getFurniWalkTargetTile(hitFurni, iso.col, iso.row);
       if (hitFurni.canStand) {
         if (this.hasRights) {
           this.selectFurni(hitFurni.id);
         } else {
           this.selectFurni(null);
         }
-        this.walkTo(iso.col, iso.row, true);
+        this.walkTo(walkTarget.col, walkTarget.row, true);
         return;
       }
       if (hitFurni.canSit || hitFurni.canLay) {
         this.selectFurni(hitFurni.id);
         this.audio?.playFurniSound();
-        this.walkTo(iso.col, iso.row, true);
+        this.walkTo(walkTarget.col, walkTarget.row, true);
         return;
       }
       if (this.selectedFurniId === hitFurni.id) {
@@ -3546,13 +3832,17 @@ export class LoftScene extends Phaser.Scene {
               this.setLocalAction('lay', false);
             }
             break;
-          } else if (f.canSit && (this.avatarAction !== 'sit' || this.avatarFacing !== seatFacing)) {
+          } else if (
+            f.canSit &&
+            ((this.avatarAction !== 'sit' && this.avatarAction !== 'sit_wav') ||
+              this.avatarFacing !== seatFacing)
+          ) {
             const facingChanged = this.avatarFacing !== seatFacing;
             this.setFacing(seatFacing);
             if (facingChanged) {
               this.realtimeHooks.onMove?.(curCol, curRow, seatFacing);
             }
-            if (this.avatarAction !== 'sit') {
+            if (this.avatarAction !== 'sit' && this.avatarAction !== 'sit_wav') {
               this.setLocalAction('sit', false);
             }
             break;
@@ -3572,6 +3862,7 @@ export class LoftScene extends Phaser.Scene {
       if (
         hasHabboLook(localLook) &&
         (this.avatarAction === 'sit' ||
+          this.avatarAction === 'sit_wav' ||
           this.avatarAction === 'lay' ||
           this.avatarAction === 'wav' ||
           isHabboDanceAction(this.avatarAction))
@@ -3621,7 +3912,7 @@ export class LoftScene extends Phaser.Scene {
     poseAction: string,
     isHabbo: boolean
   ): number {
-    if (poseAction !== 'sit' && poseAction !== 'lay') return 0;
+    if (poseAction !== 'sit' && poseAction !== 'sit_wav' && poseAction !== 'lay') return 0;
     const key = tileKey(Math.round(col), Math.round(row));
     let onSeat = false;
     let onBed = false;
@@ -3638,7 +3929,7 @@ export class LoftScene extends Phaser.Scene {
         }
       }
     }
-    if (poseAction === 'sit') {
+    if (poseAction === 'sit' || poseAction === 'sit_wav') {
       if (onSeat) {
         // Habbo action=sit sprites already include ~11px of seat elevation in their bottom margin;
         // only lift extra for taller seats above standard chair height (1.0), e.g. bar stools (1.5 -> -6px).
@@ -3684,6 +3975,10 @@ export class LoftScene extends Phaser.Scene {
     if (action === 'wav') {
       const f = Math.floor(actionAnimTimer / 0.18) % 2;
       return { dx: f === 1 ? 1 : 0, dy: f === 1 ? -1 : 0, walkFrame: null };
+    }
+    if (action === 'sit_wav') {
+      const f = Math.floor(actionAnimTimer / 0.18) % 2;
+      return { dx: f === 1 ? 1 : 0, dy: 0, walkFrame: null };
     }
     if (action === 'jump') {
       const jump = getJumpArcStep(actionAnimTimer);
@@ -3794,6 +4089,27 @@ export class LoftScene extends Phaser.Scene {
       };
     }
 
+    if (action === 'sit_wav') {
+      const wavFrame = Math.floor(actionAnimTimer / 0.18) % 2;
+      const sitWavBaseKey = getHabboTextureKey(look, facing, false, 0, 'sit_wav', wavFrame);
+      const sitWavKey = getHabboTextureKey(look, facing, false, 0, 'sit_wav', wavFrame, 0, false, talking);
+      const sitWav0Key = getHabboTextureKey(look, facing, false, 0, 'sit_wav', 0);
+      const sitKey = getHabboTextureKey(look, facing, false, 0, 'sit', 0, 0, false, false);
+      const poseOffset = this.getSeatOrFloorPoseOffset(col, row, 'sit', true);
+      return {
+        primaryKey: sitWavKey,
+        fallbackKey: this.textures.exists(sitWavBaseKey)
+          ? sitWavBaseKey
+          : this.textures.exists(sitWav0Key)
+            ? sitWav0Key
+            : this.textures.exists(sitKey)
+              ? sitKey
+              : idleKey,
+        dx: 0,
+        dy: poseOffset,
+      };
+    }
+
     if (action === 'sit' || action === 'lay') {
       const blink = action === 'lay' || talking ? false : this.isBlinkFrame(actionAnimTimer);
       const poseKey = getHabboTextureKey(look, facing, false, 0, action, 0, 0, blink, action !== 'lay' && talking);
@@ -3845,7 +4161,7 @@ export class LoftScene extends Phaser.Scene {
 
       // Immediately prioritize loading any missing frame for the direction/pose/talk state currently on screen
       const talkingNow = this.isTalkMouthOpen(this.talkTimer);
-      const isPose = !isMoving && (this.avatarAction === 'sit' || this.avatarAction === 'lay');
+      const isPose = !isMoving && (this.avatarAction === 'sit' || this.avatarAction === 'sit_wav' || this.avatarAction === 'lay');
       const isSimpleState = isMoving || isPose || !isHabboDanceAction(this.avatarAction);
       if (isSimpleState && !this.textures.exists(primaryKey) && !this.onDemandHabboKeys.has(primaryKey)) {
         this.onDemandHabboKeys.add(primaryKey);
@@ -3853,13 +4169,19 @@ export class LoftScene extends Phaser.Scene {
         const curMoving = isMoving;
         const curWalkFrame = this.walkFrame;
         const curAction = this.avatarAction;
-        const poseAction: 'sit' | 'lay' | 'wav' | '' = !curMoving && (curAction === 'sit' || curAction === 'lay' || curAction === 'wav') ? curAction : '';
-        const actionFrame = poseAction === 'wav' ? Math.floor(this.actionAnimTimer / 0.18) % 2 : 0;
+        const poseAction: 'sit' | 'sit_wav' | 'lay' | 'wav' | '' =
+          !curMoving &&
+          (curAction === 'sit' || curAction === 'sit_wav' || curAction === 'lay' || curAction === 'wav')
+            ? curAction
+            : '';
+        const actionFrame =
+          poseAction === 'wav' || poseAction === 'sit_wav' ? Math.floor(this.actionAnimTimer / 0.18) % 2 : 0;
         const blinkNow =
           !curMoving &&
           !talkingNow &&
           curAction !== 'lay' &&
           curAction !== 'wav' &&
+          curAction !== 'sit_wav' &&
           (curAction === 'sit' || !isHabboDanceAction(curAction)) &&
           this.isBlinkFrame(this.actionAnimTimer);
         void ensureHabboSingleSprite(

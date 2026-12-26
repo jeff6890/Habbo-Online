@@ -277,8 +277,8 @@
       width: 276px;
       height: 100dvh;
       z-index: 25;
-      background: linear-gradient(180deg, #13161b 0%, #0c0e12 100%);
-      border-right: 1px solid #262b34;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border-right: 1px solid rgba(255, 255, 255, 0.12);
       box-shadow: 4px 0 24px rgba(0, 0, 0, 0.65);
       display: flex;
       flex-direction: column;
@@ -289,7 +289,7 @@
     }
 
     #habbo-sidebar.sb-floating {
-      border: 1px solid #2e3543;
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 10px;
       box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
     }
@@ -311,8 +311,8 @@
       justify-content: space-between;
       gap: 10px;
       padding: 10px 14px;
-      background: #181b21;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: linear-gradient(180deg, #1a3551 0%, #13283f 100%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
       flex-shrink: 0;
       cursor: grab;
       touch-action: none;
@@ -411,10 +411,11 @@
       width: 30px;
       height: 30px;
       border-radius: 50%;
-      background: #222731;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
       border: none;
       outline: none;
-      color: #dbe4f0;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 4px rgba(0, 0, 0, 0.35);
+      color: #e4eef7;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -424,12 +425,12 @@
     }
 
     .sb-icon-round:hover {
-      background: #2e3543;
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
       color: #ffffff;
     }
 
     .sb-icon-round.active {
-      background: #234766;
+      background: linear-gradient(180deg, #2c5b88 0%, #204469 100%);
       border: none;
       outline: none;
       color: #ffffff;
@@ -448,7 +449,7 @@
       display: flex;
       flex-direction: column;
       scrollbar-width: thin;
-      scrollbar-color: #2f3542 transparent;
+      scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
     }
 
     .sb-scroll::-webkit-scrollbar {
@@ -456,7 +457,7 @@
     }
 
     .sb-scroll::-webkit-scrollbar-thumb {
-      background: #2f3542;
+      background: rgba(255, 255, 255, 0.22);
       border-radius: 3px;
     }
 
@@ -504,8 +505,79 @@
 
     .sb-motto-row {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
+      gap: 6px;
+      background: rgba(12, 26, 42, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      padding: 5px 8px;
+      min-height: 28px;
+    }
+
+    .sb-motto-row.editable {
+      cursor: text;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+
+    .sb-motto-row.editable:hover {
+      border-color: #48a7e6;
+      background: rgba(16, 34, 54, 0.72);
+    }
+
+    .motto-inline-input {
+      flex: 1;
+      min-width: 0;
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #f1f5f9;
+      font-family: inherit;
+      font-size: 11px;
+      line-height: 1.35;
+      padding: 0;
+      margin: 0;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .icon-action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       gap: 5px;
+    }
+
+    .avatar-menu-icon-item {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .inline-stat-icon {
+      width: auto;
+      height: auto;
+      max-width: none;
+      max-height: none;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      flex-shrink: 0;
+      display: inline-block;
+      vertical-align: middle;
+    }
+
+    .inline-stat-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .inline-stats-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
     }
 
     .sb-quote-mark {
@@ -522,6 +594,8 @@
       line-height: 1.35;
       color: #d8dee9;
       word-break: break-word;
+      flex: 1;
+      min-width: 0;
     }
 
     .sb-meta-divider {
@@ -559,7 +633,7 @@
     }
 
     .sb-counts-sep {
-      color: #5b6577;
+      color: #7e9cbd;
     }
 
     .online-badge {
@@ -602,7 +676,7 @@
 
     .sb-row-sub {
       font-size: 10.5px;
-      color: #9ba5b5;
+      color: #a8bfd8;
       line-height: 1.25;
     }
 
@@ -691,10 +765,10 @@
 
     .sb-tile-btn {
       cursor: pointer;
-      background: #1b1f27;
-      border: 1px solid #2c3340;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 8px;
-      color: #e4eaf3;
+      color: #eef4fa;
       font-family: inherit;
       font-size: 11px;
       font-weight: 600;
@@ -707,8 +781,8 @@
     }
 
     .sb-tile-btn:hover:not(:disabled) {
-      background: #242a35;
-      border-color: #4c586d;
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
+      border-color: rgba(255, 255, 255, 0.28);
       color: #ffffff;
     }
 
@@ -722,7 +796,7 @@
     }
 
     .sb-tile-btn.active {
-      background: #1f3c58;
+      background: linear-gradient(180deg, #2b5985 0%, #1e4163 100%);
       border-color: #48a7e6;
       color: #ffffff;
     }
@@ -750,8 +824,8 @@
     .sb-bottom-dock {
       margin-top: auto;
       padding: 12px 14px 14px;
-      background: linear-gradient(180deg, rgba(16, 18, 23, 0.4) 0%, #0b0c10 100%);
-      border-top: 1px solid rgba(255, 255, 255, 0.07);
+      background: linear-gradient(180deg, #1a3551 0%, #13283f 100%);
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -769,11 +843,11 @@
       width: 42px;
       height: 42px;
       border-radius: 50%;
-      background: radial-gradient(circle at 35% 30%, #232732 0%, #14161c 100%);
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
       border: none;
       outline: none;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 6px rgba(0, 0, 0, 0.5);
-      color: #7d8797;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 6px rgba(0, 0, 0, 0.42);
+      color: #c2d4e7;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -785,7 +859,7 @@
       color: #ffffff;
       border: none;
       outline: none;
-      background: radial-gradient(circle at 35% 30%, #2a3242 0%, #171b24 100%);
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
       transform: translateY(-1px);
     }
 
@@ -793,7 +867,7 @@
       color: #ffffff;
       border: none;
       outline: none;
-      background: radial-gradient(circle at 35% 30%, #24486b 0%, #14273c 100%);
+      background: linear-gradient(180deg, #2b5985 0%, #1e4163 100%);
     }
 
     .sb-dock-circle:focus,
@@ -806,8 +880,8 @@
     .pixel-btn {
       pointer-events: auto;
       cursor: pointer;
-      background: #232833;
-      border: 1px solid #414a5c;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 6px;
       color: #eef2f7;
       font-family: inherit;
@@ -818,8 +892,8 @@
     }
 
     .pixel-btn:hover:not(:disabled) {
-      background: #2f3645;
-      border-color: #6a778f;
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
+      border-color: rgba(255, 255, 255, 0.3);
       color: #ffffff;
     }
 
@@ -833,7 +907,7 @@
     }
 
     .pixel-btn.active {
-      background: #214a70;
+      background: linear-gradient(180deg, #2b5985 0%, #1e4163 100%);
       border-color: #48a7e6;
       color: #ffffff;
     }
@@ -951,7 +1025,7 @@
       flex: 1;
       min-height: 0;
       overflow: hidden;
-      background: #101318;
+      background: transparent;
     }
 
     #habbo-sidebar.has-subview .sb-scroll {
@@ -968,17 +1042,17 @@
       justify-content: space-between;
       gap: 8px;
       padding: 8px 12px;
-      background: #151922;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: linear-gradient(180deg, #1a3551 0%, #13283f 100%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
       flex-shrink: 0;
     }
 
     .sb-subview-nav-btn {
       cursor: pointer;
-      background: #1b1f27;
-      border: 1px solid #2c3340;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 6px;
-      color: #e4eaf3;
+      color: #eef4fa;
       font-family: inherit;
       font-size: 10.5px;
       font-weight: 600;
@@ -990,8 +1064,8 @@
     }
 
     .sb-subview-nav-btn:hover {
-      background: #242a35;
-      border-color: #4c586d;
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
+      border-color: rgba(255, 255, 255, 0.3);
       color: #ffffff;
     }
 
@@ -1131,8 +1205,8 @@
     }
 
     .history-item {
-      background: rgba(27, 31, 40, 0.85);
-      border: 1px solid #2a303d;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 6px;
       padding: 6px 8px;
       font-size: 11.5px;
@@ -1208,10 +1282,10 @@
 
     .customize-close {
       cursor: pointer;
-      background: #232833;
-      border: 1px solid #3c4454;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 6px;
-      color: #d7dae2;
+      color: #e4eef7;
       font-family: inherit;
       font-size: 11px;
       font-weight: 700;
@@ -1220,8 +1294,8 @@
     }
 
     .customize-close:hover {
-      background: #323948;
-      border-color: #6a778f;
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
+      border-color: rgba(255, 255, 255, 0.3);
       color: #ffffff;
     }
 
@@ -1268,8 +1342,8 @@
     .habbo-input {
       flex: 1;
       min-width: 0;
-      background: #101217;
-      border: 1px solid #353d4c;
+      background: rgba(12, 26, 42, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 6px;
       color: #f0f1f4;
       font-family: inherit;
@@ -1374,8 +1448,8 @@
       width: 24px;
       height: 22px;
       border-radius: 5px;
-      border: 1px solid #4d5668;
-      background: #232833;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -1536,12 +1610,10 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      position: relative;
+      gap: 4px;
     }
 
     .avatar-menu-chevron {
-      position: absolute;
-      right: 8px;
       font-weight: 700;
       opacity: 0.85;
     }
@@ -1604,6 +1676,29 @@
       color: #ffffff;
     }
 
+    #habbo-sidebar .mini-btn,
+    #furni-bar .mini-btn,
+    #furni-bar .mini-btn.danger {
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #eef4fa;
+    }
+
+    #habbo-sidebar .mini-btn:hover,
+    #furni-bar .mini-btn:hover,
+    #furni-bar .mini-btn.danger:hover {
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
+      border-color: rgba(255, 255, 255, 0.3);
+      color: #ffffff;
+    }
+
+    #habbo-sidebar .mini-btn.active,
+    #furni-bar .mini-btn.active {
+      background: linear-gradient(180deg, #2b5985 0%, #1e4163 100%);
+      border-color: #48a7e6;
+      color: #ffffff;
+    }
+
     .mini-btn.danger {
       background: #5a2428;
       border-color: #c76b72;
@@ -1632,19 +1727,90 @@
     }
 
     #furni-bar {
+      position: fixed;
+      right: 18px;
+      bottom: 64px;
+      z-index: 23;
       display: none;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+      pointer-events: none;
     }
 
     #furni-bar.visible {
       display: flex;
     }
 
+    .furni-panel-card {
+      pointer-events: auto;
+      width: 214px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+      padding: 9px 10px 10px;
+    }
+
+    .furni-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .furni-panel-divider {
+      height: 1px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .furni-bar-thumb {
+      width: 100%;
+      min-height: 76px;
+      max-height: 112px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px 0;
+    }
+
+    #furni-bar-icon {
+      max-width: 148px;
+      max-height: 104px;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      display: block;
+    }
+
+    .furni-panel-subactions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 6px;
+    }
+
+    .furni-panel-actions {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
     #furni-bar-name {
-      font-size: 11px;
+      font-size: 11.5px;
       font-weight: 700;
-      color: #6bc2ff;
-      margin-right: 4px;
-      max-width: 150px;
+      color: #ffffff;
+      text-align: left;
+      flex: 1;
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -1722,8 +1888,8 @@
       width: 20px;
       height: 52px;
       border-radius: 0 8px 8px 0;
-      background: linear-gradient(180deg, #1b2029 0%, #11141a 100%);
-      border: 1px solid #2e3543;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-left: none;
       box-shadow: 3px 2px 10px rgba(0, 0, 0, 0.55);
       color: #dbe4f0;
@@ -1738,7 +1904,7 @@
     }
 
     .sb-edge-handle:hover {
-      background: #234766;
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
       border-color: #48a7e6;
       color: #ffffff;
     }
@@ -1802,8 +1968,8 @@
     }
 
     #chat-send:hover {
-      background: #48a7e6;
-      color: #ffffff;
+      background: #d8dce2;
+      color: #1f3349;
     }
 
     /* Bottom-right circular buttons matching the blue dock buttons */
@@ -1888,8 +2054,8 @@
     #nickname-input {
       flex: 1;
       min-width: 0;
-      background: #101217;
-      border: 1px solid #353d4c;
+      background: rgba(12, 26, 42, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 6px;
       color: #ffffff;
       font-family: inherit;
@@ -1922,8 +2088,9 @@
     }
 
     .title-card {
-      background: #13161b;
-      border: 1px solid #2b3342;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: none;
+      outline: none;
       border-radius: 12px;
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.78);
       color: #f1f5f9;
@@ -1943,6 +2110,14 @@
       gap: 4px;
     }
 
+    .title-logo {
+      width: 60px;
+      height: 60px;
+      object-fit: contain;
+      margin: 0 auto 6px;
+      display: block;
+    }
+
     .title-heading {
       font-size: clamp(20px, 3vw, 24px);
       font-weight: 700;
@@ -1953,24 +2128,24 @@
     .title-sub {
       font-size: 12px;
       line-height: 1.45;
-      color: #9aa5b8;
+      color: #bdd0e4;
     }
 
     .title-auth-tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 6px;
-      background: #0d1015;
+      background: rgba(12, 26, 42, 0.65);
       padding: 4px;
       border-radius: 8px;
-      border: 1px solid #232a36;
+      border: 1px solid rgba(255, 255, 255, 0.12);
     }
 
     .title-auth-tab {
       background: transparent;
       border: none;
       border-radius: 6px;
-      color: #9aa5b8;
+      color: #bdd0e4;
       font-family: inherit;
       font-size: 12px;
       font-weight: 600;
@@ -1980,7 +2155,7 @@
     }
 
     .title-auth-tab:hover {
-      color: #e2e8f0;
+      color: #ffffff;
     }
 
     .title-auth-tab.active {
@@ -2003,13 +2178,13 @@
     .title-auth-form .form-label {
       font-size: 11px;
       font-weight: 600;
-      color: #c5cedb;
+      color: #dbe8f5;
     }
 
     .title-auth-input {
       width: 100%;
-      background: #0d1015;
-      border: 1px solid #2e3748;
+      background: rgba(12, 26, 42, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       border-radius: 7px;
       color: #ffffff;
       font-family: inherit;
@@ -2022,12 +2197,12 @@
     }
 
     .title-auth-input:focus {
-      border-color: #3882c4;
-      background: #10141b;
+      border-color: #48a7e6;
+      background: rgba(16, 34, 54, 0.88);
     }
 
     .title-auth-input::placeholder {
-      color: #6b7689;
+      color: #88a4c2;
     }
 
     .title-auth-submit {
@@ -2116,7 +2291,7 @@
 
     .looks-left {
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      background: #13161c;
+      background: rgba(16, 34, 54, 0.45);
       padding: 10px;
       display: flex;
       flex-direction: column;
@@ -2132,9 +2307,9 @@
 
     .looks-stage {
       background:
-        radial-gradient(circle at 50% 72%, rgba(72, 167, 230, 0.16) 0%, rgba(19, 22, 28, 0.2) 60%),
-        linear-gradient(to bottom, #1e2430 0%, #161922 70%, #12141a 100%);
-      border: 1px solid #2e3543;
+        radial-gradient(circle at 50% 72%, rgba(72, 167, 230, 0.22) 0%, rgba(16, 34, 54, 0.25) 62%),
+        linear-gradient(to bottom, #1b3856 0%, #142b44 70%, #10243a 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 8px;
       min-height: 126px;
       padding: 8px 6px;
@@ -2172,8 +2347,8 @@
     }
 
     .looks-figure-readout {
-      background: #0f1116;
-      border: 1px solid #29303d;
+      background: rgba(12, 26, 42, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 6px;
       padding: 5px 7px;
       font-size: 9px;
@@ -2256,10 +2431,10 @@
 
     .looks-tab {
       cursor: pointer;
-      background: #1f242e;
-      border: 1px solid #353d4c;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 6px;
-      color: #cfd6e3;
+      color: #dbe8f5;
       font-family: inherit;
       font-size: 10.5px;
       font-weight: 600;
@@ -2267,13 +2442,13 @@
     }
 
     .looks-tab:hover {
-      background: #2b313e;
-      border-color: #5c687f;
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
+      border-color: rgba(255, 255, 255, 0.3);
       color: #ffffff;
     }
 
     .looks-tab.active {
-      background: #214a70;
+      background: linear-gradient(180deg, #2b5985 0%, #1e4163 100%);
       border-color: #48a7e6;
       color: #ffffff;
     }
@@ -2286,8 +2461,8 @@
     }
 
     .looks-select {
-      background: #101217;
-      border: 1px solid #353d4c;
+      background: rgba(12, 26, 42, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 6px;
       color: #eceef2;
       font-family: inherit;
@@ -2299,8 +2474,8 @@
     .looks-search {
       flex: 1;
       min-width: 110px;
-      background: #101217;
-      border: 1px solid #353d4c;
+      background: rgba(12, 26, 42, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 6px;
       color: #eceef2;
       font-family: inherit;
@@ -2319,8 +2494,8 @@
       flex: 1;
       min-height: 170px;
       overflow-y: auto;
-      background: #0f1116;
-      border: 1px solid #282e3b;
+      background: rgba(12, 26, 42, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 8px;
       padding: 8px;
       display: grid;
@@ -2329,7 +2504,7 @@
       gap: 6px;
       align-content: start;
       scrollbar-width: thin;
-      scrollbar-color: #3a4252 transparent;
+      scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
     }
 
     .looks-loading {
@@ -2343,8 +2518,8 @@
     .looks-item {
       position: relative;
       cursor: pointer;
-      background: #1b1f27;
-      border: 1px solid #2d3442;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 7px;
       padding: 3px 2px 16px;
       display: flex;
@@ -2355,12 +2530,12 @@
     }
 
     .looks-item:hover {
-      background: #242934;
-      border-color: #5b687e;
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
+      border-color: rgba(255, 255, 255, 0.3);
     }
 
     .looks-item.selected {
-      background: #1f3c58;
+      background: linear-gradient(180deg, #2b5985 0%, #1e4163 100%);
       border-color: #48a7e6;
     }
 
@@ -2468,8 +2643,8 @@
       max-height: 82px;
       overflow-y: auto;
       padding: 4px;
-      background: #0f1116;
-      border: 1px solid #282e3b;
+      background: rgba(12, 26, 42, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 6px;
     }
 
@@ -2534,8 +2709,8 @@
       width: 72px;
       min-height: 114px;
       padding: 4px 0;
-      background: radial-gradient(circle at 50% 82%, rgba(72, 167, 230, 0.2) 0%, rgba(15, 17, 22, 0.95) 68%);
-      border: 1px solid #2e3543;
+      background: radial-gradient(circle at 50% 82%, rgba(72, 167, 230, 0.24) 0%, rgba(12, 26, 42, 0.85) 68%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 8px;
       display: flex;
       align-items: flex-end;
@@ -2547,7 +2722,7 @@
     .player-card-portrait img {
       width: auto;
       height: auto;
-      max-width: 68px;
+      max-width: none;
       max-height: 180px;
       display: block;
       image-rendering: pixelated;
@@ -2576,13 +2751,31 @@
     }
 
     .player-card-motto {
+      display: flex;
+      align-items: center;
+      gap: 6px;
       font-size: 11px;
-      color: #cfd6e3;
-      background: #101217;
-      border: 1px solid #282e3b;
-      border-radius: 6px;
+      line-height: 1.35;
+      color: #d8dee9;
+      background: rgba(12, 26, 42, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
       padding: 5px 8px;
+      min-height: 28px;
+      min-width: 0;
+      max-width: 100%;
+      box-sizing: border-box;
       word-break: break-word;
+    }
+
+    .player-card-motto.editable {
+      cursor: text;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+
+    .player-card-motto.editable:hover {
+      border-color: #48a7e6;
+      background: rgba(16, 34, 54, 0.72);
     }
 
     .player-card-actions {
@@ -2690,8 +2883,8 @@
     }
 
     .nav-room-card {
-      background: #13161d;
-      border: 1px solid #2b3240;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 8px;
       padding: 8px 10px;
       display: flex;
@@ -2703,7 +2896,7 @@
 
     .nav-room-card.current {
       border-color: #48a7e6;
-      background: #162333;
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
     }
 
     .nav-room-info {
@@ -2723,7 +2916,7 @@
 
     .nav-room-meta {
       font-size: 10.5px;
-      color: #9ba5b5;
+      color: #a8bfd8;
       word-break: break-word;
     }
 
@@ -2739,9 +2932,9 @@
       font-weight: 600;
       border-radius: 999px;
       padding: 3px 8px;
-      background: #232833;
-      border: 1px solid #3c4454;
-      color: #cfd6e3;
+      background: rgba(12, 26, 42, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #dbe8f5;
     }
 
     .nav-room-pop.active {
@@ -2756,8 +2949,8 @@
       gap: 4px;
       max-height: 130px;
       overflow-y: auto;
-      background: #0f1116;
-      border: 1px solid #282e3b;
+      background: rgba(12, 26, 42, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 6px;
       padding: 6px;
     }
@@ -2769,7 +2962,7 @@
       gap: 6px;
       font-size: 11px;
       padding: 4px 6px;
-      background: #1b1f27;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
       border-radius: 5px;
     }
 
@@ -2790,8 +2983,8 @@
     }
 
     .rights-badge.guest {
-      background: #232833;
-      color: #8c96a6;
+      background: rgba(12, 26, 42, 0.65);
+      color: #a8bfd8;
     }
 
     /* Furni Grid */
@@ -2799,8 +2992,8 @@
       flex: 1;
       min-height: 180px;
       overflow-y: auto;
-      background: #0f1116;
-      border: 1px solid #282e3b;
+      background: rgba(12, 26, 42, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 8px;
       padding: 8px;
       display: grid;
@@ -2810,8 +3003,8 @@
     }
 
     .furni-card {
-      background: #1b1f27;
-      border: 1px solid #2e3543;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 8px;
       padding: 7px;
       display: flex;
@@ -2822,16 +3015,16 @@
     }
 
     .furni-card:hover {
-      border-color: #5b687e;
-      background: #222732;
+      border-color: rgba(255, 255, 255, 0.3);
+      background: linear-gradient(180deg, #24486c 0%, #1b3755 100%);
     }
 
     .furni-card-thumb {
       position: relative;
       width: 56px;
       height: 52px;
-      background: #12141a;
-      border: 1px solid #282e3b;
+      background: rgba(12, 26, 42, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 6px;
       display: flex;
       align-items: center;
@@ -2920,8 +3113,8 @@
     }
 
     .friend-card {
-      background: #13161d;
-      border: 1px solid #2b3240;
+      background: linear-gradient(180deg, #1b3856 0%, #142b44 100%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 8px;
       padding: 8px 10px;
       display: flex;
@@ -2946,7 +3139,7 @@
 
     .friend-sub {
       font-size: 10.5px;
-      color: #9ba5b5;
+      color: #a8bfd8;
     }
 
     @media (max-width: 760px) {
@@ -2991,17 +3184,24 @@
             <img id="sidebar-avatar-img" src="assets/sprites/avatar/idle_se.png" alt="Avatar">
           </div>
           <div class="sb-profile-info">
-            <div class="sb-motto-row">
-              <span class="sb-quote-mark">“</span>
+            <div class="sb-motto-row" id="sidebar-motto-box" title="Click to edit your motto">
+              <img class="inline-stat-icon" src="/assets/aistudio/image_620cf5f8.png" alt="" aria-hidden="true">
               <span id="sidebar-motto">Guest mode</span>
+              <input id="sidebar-motto-input" class="motto-inline-input" type="text" maxlength="60" placeholder="Set your motto..." style="display:none;" aria-label="Edit motto">
             </div>
             <div class="sb-meta-divider"></div>
             <div class="sb-room-meta">
               <span id="room-title-text" class="case-text">Hubbo Hotel</span>
               <div class="sb-room-counts">
-                <span class="room-visitors-badge" id="room-visitors-badge">1 in room</span>
+                <span class="inline-stat-group room-visitors-badge">
+                  <img class="inline-stat-icon" src="/assets/aistudio/image_a7246144.png" alt="" aria-hidden="true">
+                  <span id="room-visitors-badge">1 in room</span>
+                </span>
                 <span class="sb-counts-sep" aria-hidden="true">·</span>
-                <span class="online-badge" id="online-badge">1 online</span>
+                <span class="inline-stat-group online-badge" id="online-badge-wrap">
+                  <img class="inline-stat-icon" src="/assets/aistudio/image_5109da00.png" alt="" aria-hidden="true">
+                  <span id="online-badge">1 online</span>
+                </span>
               </div>
             </div>
             <button type="button" class="sb-row-link" id="account-btn" title="Sign in or manage your account">
@@ -3108,13 +3308,13 @@
                 <div style="font-size:10px;color:#cfd2da;" id="player-card-respects">Respects: 0</div>
               </div>
             </div>
-            <div class="player-card-motto" id="player-card-motto"></div>
-            <div class="habbo-row" id="player-card-motto-edit-row" style="display:none;">
-              <input id="player-card-motto-input" class="habbo-input" type="text" maxlength="60" placeholder="Set your motto...">
-              <button type="button" class="mini-btn" id="player-card-motto-save">Save</button>
+            <div class="player-card-motto" id="player-card-motto">
+              <img class="inline-stat-icon" src="/assets/aistudio/image_620cf5f8.png" alt="" aria-hidden="true">
+              <span id="player-card-motto-text"></span>
+              <input id="player-card-motto-input" class="motto-inline-input" type="text" maxlength="60" placeholder="Set your motto..." style="display:none;" aria-label="Edit motto">
             </div>
             <div class="player-card-actions" id="player-card-actions">
-              <button type="button" class="mini-btn" id="card-respect-btn">Respect</button>
+              <button type="button" class="mini-btn icon-action-btn" id="card-respect-btn"><img class="inline-stat-icon" src="/assets/aistudio/image_d8eb85cf.png" alt="" aria-hidden="true"><span>Respect</span></button>
               <button type="button" class="mini-btn" id="card-friend-btn">Add Friend</button>
               <button type="button" class="mini-btn" id="card-rights-btn">Give Rights</button>
               <button type="button" class="mini-btn danger" id="card-kick-btn">Kick</button>
@@ -3234,13 +3434,6 @@
                       <div style="font-size:10px;color:#a9adb8;" id="profile-stats">Credits: 5000 · Respects: 0</div>
                     </div>
                     <button type="button" class="pixel-btn" id="account-myroom-btn">Go to My Loft</button>
-                  </div>
-                  <div class="form-field">
-                    <label class="form-label" for="profile-motto-input">Motto</label>
-                    <div class="habbo-row">
-                      <input id="profile-motto-input" class="habbo-input" type="text" maxlength="60" placeholder="Your Habbo motto...">
-                      <button type="button" class="pixel-btn" id="profile-motto-save">Save</button>
-                    </div>
                   </div>
                   <div class="habbo-status" id="profile-status"></div>
                   <div style="display:flex;justify-content:flex-end;border-top:1px solid #3c3f48;padding-top:8px;">
@@ -3554,9 +3747,11 @@
         </div>
         <div id="avatar-menu-remote-actions" style="display:none;">
           <button type="button" class="avatar-menu-item" id="avatar-menu-whisper" role="menuitem" title="Send private whisper">Whisper</button>
+          <button type="button" class="avatar-menu-item" id="avatar-menu-respect" role="menuitem" title="Give respect">Give Respect</button>
           <button type="button" class="avatar-menu-item" id="avatar-menu-rights" role="menuitem" style="display:none;" title="Give or remove room rights">Give Rights</button>
         </div>
         <div id="avatar-menu-bot-actions" style="display:none;">
+          <button type="button" class="avatar-menu-item" id="avatar-menu-bot-respect" role="menuitem" title="Give respect">Give Respect</button>
           <button type="button" class="avatar-menu-item" id="avatar-menu-bot-freewalk" role="menuitem" style="display:none;" title="Toggle bot free walk">Free walk: Off</button>
           <button type="button" class="avatar-menu-item" id="avatar-menu-bot-look" role="menuitem" style="display:none;" title="Change bot look">Change look</button>
           <button type="button" class="avatar-menu-item" id="avatar-menu-bot-mute" role="menuitem" title="Mute or unmute bot">Mute</button>
@@ -3573,20 +3768,35 @@
       </button>
     </div>
 
+    <div id="furni-bar" role="dialog" aria-label="Furni Controls">
+      <div class="furni-panel-card">
+        <div class="furni-panel-head">
+          <span id="furni-bar-name">Furni</span>
+          <button type="button" class="customize-close" id="furni-bar-close" title="Close">X</button>
+        </div>
+        <div class="furni-panel-divider"></div>
+        <div class="furni-bar-thumb">
+          <img id="furni-bar-icon" alt="">
+        </div>
+        <div class="furni-panel-divider" id="furni-panel-subdivider"></div>
+        <div class="furni-panel-subactions" id="furni-panel-subactions">
+          <button type="button" class="mini-btn icon-action-btn" id="furni-place-more-btn"><img class="inline-stat-icon" src="/assets/aistudio/image_0a9a5cf8.png" alt="" aria-hidden="true"><span>Place More</span></button>
+        </div>
+      </div>
+      <div class="furni-panel-actions">
+        <button type="button" class="mini-btn" id="furni-move-btn">Move</button>
+        <button type="button" class="mini-btn" id="furni-rotate-btn">Rotate</button>
+        <button type="button" class="mini-btn danger" id="furni-pickup-btn">Pick Up</button>
+        <button type="button" class="mini-btn" id="furni-use-btn">Use</button>
+      </div>
+    </div>
+
     <div id="chat-dock" class="hidden-hud">
       <div id="bottom-bars-row">
         <span class="whisper-chip" id="whisper-chip">
           <span id="whisper-target-label">To: ...</span>
           <button type="button" class="customize-close" id="whisper-clear-btn" title="Cancel whisper">x</button>
         </span>
-        <div class="action-strip" id="furni-bar">
-          <span id="furni-bar-name">Furni</span>
-          <button type="button" class="mini-btn" id="furni-move-btn">Move</button>
-          <button type="button" class="mini-btn" id="furni-rotate-btn">Rotate</button>
-          <button type="button" class="mini-btn" id="furni-use-btn">Use</button>
-          <button type="button" class="mini-btn danger" id="furni-pickup-btn">Pick Up</button>
-          <button type="button" class="customize-close" id="furni-bar-close">X</button>
-        </div>
       </div>
       <form id="chat-form" autocomplete="off">
         <div class="chat-cap-left">
@@ -3611,8 +3821,9 @@
   <div id="title-overlay">
     <div class="title-card" role="dialog" aria-modal="true" aria-label="Sign in to Hubbo Hotel">
       <div class="title-card-header">
+        <img class="title-logo" src="/assets/aistudio/image_018d7cd2.png" alt="Hubbo Hotel">
         <div class="title-heading">Hubbo Hotel</div>
-        <div class="title-sub">Sign in or create an account to enter the loft.</div>
+        <div class="title-sub">Sign in or create an account to enter the hotel.</div>
       </div>
       <div class="title-auth-tabs" role="tablist">
         <button type="button" class="title-auth-tab active" id="title-auth-tab-login" role="tab" aria-selected="true">Sign In</button>

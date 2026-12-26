@@ -18,7 +18,7 @@ export interface GridPos {
  */
 export type FacingDir = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
-export type AvatarAction = '' | 'wav' | 'sit' | 'lay' | 'jump' | 'dance' | 'dance2' | 'dance3' | 'dance4';
+export type AvatarAction = '' | 'wav' | 'sit' | 'sit_wav' | 'lay' | 'jump' | 'dance' | 'dance2' | 'dance3' | 'dance4';
 export type ChatMode = 'say' | 'shout' | 'whisper';
 export type RoomCategory = 'Chat' | 'Games' | 'Build' | 'Event';
 export type FloorplanTool = 'tile' | 'wall-left' | 'wall-right' | 'door';
@@ -135,7 +135,15 @@ export interface FurniSpriteFrameInfo {
   width: number;
   height: number;
   hasFrontLayer?: boolean;
+  hasGlowLayer?: boolean;
   depthBands?: number[];
+}
+
+export interface FurniAnimMeta {
+  frameCount: number;
+  frameMs: number;
+  loop: boolean;
+  transitionTo?: number;
 }
 
 export interface FurniSpriteMeta {
@@ -144,6 +152,8 @@ export interface FurniSpriteMeta {
   directions: number[];
   stateCount: number;
   frames: Record<string, FurniSpriteFrameInfo>;
+  animations?: Record<string, FurniAnimMeta>;
+  transitions?: Record<string, number>;
   item?: {
     height?: number;
     canStand?: boolean;
